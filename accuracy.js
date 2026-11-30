@@ -444,6 +444,7 @@
     var f = new URLSearchParams();
     f.set('at', q.get('at')); if (state.place.name) f.set('n', state.place.name); if (state.place.where) f.set('w', state.place.where);
     $('#toForecast').href = '/?' + f.toString();
+    $('#toThirty').href = '/30-day-forecast/?' + f.toString();
   }
 
   /* Colour mode, as on the forecast page: the background follows the current hour's sky at the

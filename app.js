@@ -1103,12 +1103,12 @@
     var table = $('#fcTable');
     Array.prototype.slice.call(table.tBodies).forEach(function (b) { b.remove(); });
     table.parentNode.classList.toggle('loading', !state.data);   // reserves the height (CLS)
-    if (!state.data) return;
+    if (!state.data) { furtherDay = null; renderFurther(); return; }
 
     var cols = visibleCols();
     var now = nowKey(state.data.tz);
     var today = now.slice(0, 10);
-    var html = '', shown = 0, opened = 0;
+    var html = '', shown = 0, opened = 0, last = null;
 
     state.data.days.forEach(function (day, di) {
       if (!collect(day.vals.temperature_2m_max).length) return;  // beyond every enabled model
@@ -1116,6 +1116,7 @@
       var rel = day.date === today ? 'Today' : (di === 1 && state.data.days[0].date === today ? 'Tomorrow' : '');
       var open = !!state.open[day.date];
       shown++; if (open) opened++;
+      last = day.date;
 
       var wknd = lbl.dow === 'Sat' || lbl.dow === 'Sun';
       html += '<tbody class="day' + (open ? ' open' : '') + (wknd ? ' wknd' : '') + '" data-date="' + day.date + '">';
@@ -1160,6 +1161,39 @@
     btn.textContent = shown && opened === shown ? 'Collapse all' : 'Expand all';
     btn.disabled = !shown;
     fitTable();
+    furtherDay = last;
+    renderFurther();
+  }
+
+  // Past the table's last day: a line under the table to the 30-day forecast, and the same link on the
+  // card further down. The place rides in the link as in a shared link (the page also reads the saved
+  // place, but this keeps it right with two tabs open), and tmp=1 keeps a "show, don't remember" place so.
+  // Redrawn by renderTable (the last day) and renderPlace (Find me names the place after the table is up).
+  var furtherDay = null;
+
+  function thirtyDayHref() {
+    var p = state.place;
+    if (!p) return '/30-day-forecast/';
+    var q = new URLSearchParams();
+    q.set('at', p.lat.toFixed(4) + ',' + p.lon.toFixed(4));
+    if (p.name) q.set('n', p.name);
+    if (p.where) q.set('w', p.where);
+    if (p.temp) q.set('tmp', '1');
+    return '/30-day-forecast/?' + q.toString();
+  }
+
+  function renderFurther() {
+    var box = $('#further'), href = thirtyDayHref();
+    $('#thirtyCard').href = href;
+    box.textContent = '';
+    box.hidden = !furtherDay;
+    if (!furtherDay) return;
+    var lbl = dayLabel(furtherDay), name = state.place && state.place.name;
+    box.appendChild(document.createTextNode('After ' + lbl.dow + ' ' + lbl.dt + '? '));
+    var a = el('a', null, 'See the 30-day forecast' +
+      (!name ? '' : name === 'Your location' ? ' for your location' : ' for ' + name));
+    a.href = href;
+    box.appendChild(a);
   }
 
   // Cells don't wrap, so with many columns on the table can be wider than its card and run past the
@@ -1480,6 +1514,7 @@
     var meta = $('#placeMeta');
     meta.textContent = bits.join(' · ');
     meta.title = full.join(' · ');
+    renderFurther();
   }
 
   // again: a function for a "Try again" button after the message

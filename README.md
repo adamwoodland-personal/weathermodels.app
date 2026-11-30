@@ -36,9 +36,10 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
 
 ## How it works
 
-- Static files only: the forecast table (`index.html`, `style.css`, `app.js`) and the forecast
+- Static files only: the forecast table (`index.html`, `style.css`, `app.js`), the forecast
   accuracy league table (`most-accurate-weather-forecast/index.html`, `accuracy.css`,
-  `accuracy.js`). No build step, no backend, no analytics scripts. Everything is served behind a
+  `accuracy.js`), the models guide (`weather-models-explained/index.html`, `models.css`) and the
+  30-day forecast (`30-day-forecast/index.html`, `long-range.css`, `long-range.js`). No build step, no backend, no analytics scripts. Everything is served behind a
   strict Content-Security-Policy, so there is no inline JavaScript or CSS.
 - The accuracy page scores the nine models for a place entirely in the browser: two more
   keyless Open-Meteo requests, the previous-runs API (each model's forecast made 1–7 days
@@ -47,6 +48,13 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   hour comes from the run made that long before it), "wet" means 1 mm or more of precipitation
   (snow counted as melted water), and a day is scored only when every hour of it is there on both
   sides. Both requests have a time limit and are asked again if they stall.
+- The 30-day forecast uses Open-Meteo's seasonal API: ECMWF's 46-day forecast (EC46) with all 51
+  runs for the daily highs, lows and rain, and the ensemble means for EC46's weekly and SEAS5's
+  monthly anomalies. The usual weather comes from ERA5 (2011–2025, a fortnight around each date),
+  asked one year at a time and six requests at once to stay inside Open-Meteo's limits. Highs and
+  lows are corrected for the model's own bias at the place separately, rain chances by its wet-day
+  rate. The day the forecast "knows no more" is the first of three days in a row where the runs'
+  spread reaches 80% of the usual spread.
 - Three keyless, CORS-enabled Open-Meteo requests per place: daily variables (the table renders
   from this first), hourly variables (fills the expandable rows and the day totals), and the
   previous-runs API (trend arrows). All models come back in one response each.

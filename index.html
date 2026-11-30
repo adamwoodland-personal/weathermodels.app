@@ -145,6 +145,7 @@
     </table>
     <p id="status" class="status" role="status"></p>
   </section>
+  <p id="further" class="further" hidden></p>
 
   <button type="button" id="barToggle" class="ghost tog-panel bar-toggle" aria-expanded="false" aria-controls="bar"><span class="chev" aria-hidden="true"></span>Settings</button>
   <div class="bar" id="bar">
@@ -193,11 +194,18 @@
 
   <noscript><p class="status">Weather Models needs JavaScript to fetch and compare the forecasts. Nothing is tracked with it.</p></noscript>
 
-  <a class="acc-promo" href="/most-accurate-weather-forecast/">
-    <span class="acc-promo-icon" aria-hidden="true">🏆</span>
-    <span class="acc-promo-text"><strong>Which weather model is most accurate where you are?</strong>
-      <span class="acc-promo-sub">See the nine models ranked on how their recent forecasts for this place turned out.</span></span>
-  </a>
+  <div class="onward">
+    <a class="go-card" href="/most-accurate-weather-forecast/">
+      <span class="go-card-icon" aria-hidden="true">🏆</span>
+      <span class="go-card-text"><strong>Which weather model is most accurate where you are?</strong>
+        <span class="go-card-sub">See the nine models ranked on how their recent forecasts for this place turned out.</span></span>
+    </a>
+    <a class="go-card" id="thirtyCard" href="/30-day-forecast/">
+      <span class="go-card-icon" aria-hidden="true">📅</span>
+      <span class="go-card-text"><strong>What will the weather be like on your date?</strong>
+        <span class="go-card-sub">The next six weeks and the months ahead, and the day the forecast stops knowing more.</span></span>
+    </a>
+  </div>
 
   <details class="about">
     <summary>About Weather Models</summary>

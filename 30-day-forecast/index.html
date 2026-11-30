@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>30-day weather forecast: what the models really know</title>
+<meta name="description" content="A 30-day forecast without the fake precision: 51 runs of ECMWF's long-range model for your place and date, against what is usual, and the day they stop knowing more.">
+<link rel="canonical" href="https://weathermodels.app/30-day-forecast/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+
+<meta property="og:type"        content="website">
+<meta property="og:url"         content="https://weathermodels.app/30-day-forecast/">
+<meta property="og:site_name"   content="Weather Models">
+<meta property="og:title"       content="30-day weather forecast: what the models really know">
+<meta property="og:description" content="51 runs of ECMWF's long-range model for your place and date, set against what is usual there.">
+<meta property="og:image"       content="https://weathermodels.app/og-30-day.png">
+<meta property="og:image:width"  content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt"   content="Weather Models: a chart of the next six weeks in London, the spread of 51 forecast runs against the usual range, and the day the forecast stops knowing more">
+<meta property="og:locale"      content="en_GB">
+<meta name="twitter:card"        content="summary_large_image">
+<meta name="twitter:title"       content="30-day weather forecast: what the models really know">
+<meta name="twitter:description" content="51 runs of ECMWF's long-range model for your place and date, set against what is usual there.">
+<meta name="twitter:image"       content="https://weathermodels.app/og-30-day.png">
+<meta name="twitter:image:alt"   content="Weather Models: a chart of the next six weeks in London, the spread of 51 forecast runs against the usual range, and the day the forecast stops knowing more">
+
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#b7cde2">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/accuracy.css">
+<link rel="stylesheet" href="/long-range.css">
+<script src="/theme-boot.js"></script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Weather Models", "item": "https://weathermodels.app/" },
+        { "@type": "ListItem", "position": 2, "name": "30-day forecast", "item": "https://weathermodels.app/30-day-forecast/" }
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://weathermodels.app/30-day-forecast/",
+      "url": "https://weathermodels.app/30-day-forecast/",
+      "name": "30-day weather forecast: what the models really know",
+      "description": "ECMWF's 46-day and seasonal forecasts for a chosen place and date, compared in the browser with the usual weather there from ERA5 reanalysis.",
+      "isPartOf": { "@type": "WebSite", "name": "Weather Models", "url": "https://weathermodels.app/" },
+      "datePublished": "2026-12-01",
+      "dateModified": "2026-12-01",
+      "image": "https://weathermodels.app/og-30-day.png",
+      "author": { "@type": "Person", "name": "Adam Woodland", "url": "https://adamwoodland.com/" },
+      "inLanguage": "en-GB"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "How far ahead can the weather be forecast?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Day-to-day detail can be forecast about one to two weeks ahead, depending on the place and the season. After that a forecast can still shift the odds that a week or a month will be warmer, cooler, wetter or drier than usual, but it cannot pick out the weather on a particular day. The chart on this page marks the day the forecast for your place stops knowing more than the usual range." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is a 30-day forecast accurate?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Not as one number per day. Checks of day-by-day forecasts made 30 to 90 days ahead have found them no more accurate than the long-term average once they are more than about two weeks out. A long-range forecast is useful as odds: how likely a week or a month is to be warmer or wetter than usual." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why doesn't this page give one temperature for each day?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Because a month ahead that number would be made up. The long-range model is run 51 times from slightly different starting points, and a month out the runs disagree about as much as the weather varies from one year to the next. This page shows the range they give, what is usual for the date, and which way the runs lean." }
+        },
+        {
+          "@type": "Question",
+          "name": "Where does the forecast come from?",
+          "acceptedAnswer": { "@type": "Answer", "text": "From the European Centre for Medium-Range Weather Forecasts (ECMWF): its 46-day forecast (EC46, 51 runs, updated daily) and its seasonal forecast (SEAS5, 51 runs, about six months ahead, updated monthly), through Open-Meteo's free seasonal forecast service. The usual weather comes from ERA5, the Copernicus reanalysis of past weather, for 2011 to 2025." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is anything sent or stored?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Nothing is tracked and there is no account. The coordinates of the place you choose go to Open-Meteo to fetch the forecasts and the record of past weather, and anything you type in the search box goes to Photon to look the place up. Your choices, and the usual weather for places you have looked at, are stored in this browser only." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav id="tabs" class="tabs" aria-label="Recent places" hidden></nav>
+
+<header class="top">
+  <div class="brand">
+    <p class="crumb"><a href="/">Weather Models</a> <span aria-hidden="true">›</span> 30-day forecast</p>
+    <h1>30-day forecast: what the models really know</h1>
+    <p class="sub">51 runs of ECMWF's long-range model for your place, set against what is usual there - and the day they stop knowing more than that.</p>
+  </div>
+  <div class="where">
+    <form class="loc" id="locForm" autocomplete="off" role="search">
+      <input id="locInput" type="search" placeholder="Search a place…" aria-label="Search a place" required>
+      <button type="submit">Go</button>
+      <button type="button" id="findMe" class="ghost" title="Use this device's location (asks permission)">Find me</button>
+      <ul id="locResults" class="results" hidden></ul>
+    </form>
+    <div class="place">
+      <h2 id="placeName">Choose a place</h2>
+      <p id="placeMeta" class="meta">Search above, or press Find me</p>
+    </div>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="acc-card" aria-labelledby="dateTitle">
+    <h2 id="dateTitle" class="acc-title">What will it be like on your date?</h2>
+    <div class="lr-pick">
+      <label for="when" class="acc-lbl">Date</label>
+      <input id="when" type="date">
+      <span class="acc-lbl" id="quickLbl">or in</span>
+      <div id="quick" class="seg" role="group" aria-labelledby="quickLbl">
+        <button type="button" data-add="7">1 week</button>
+        <button type="button" data-add="14">2 weeks</button>
+        <button type="button" data-add="28">4 weeks</button>
+        <button type="button" data-add="90">3 months</button>
+      </div>
+    </div>
+    <div id="answer" class="lr-answer" aria-live="polite"></div>
+    <p id="status" class="status" role="status">Search for a place above, or press Find me.</p>
+  </section>
+
+  <section class="acc-card" aria-labelledby="chartTitle">
+    <h2 id="chartTitle" class="acc-title">The next 6 weeks</h2>
+    <p class="lr-intro">The coloured bands are where the middle 80% of the 51 runs put each day's high and low; grey is the usual range for the time of year. Where the bands spread as wide as the grey, the forecast no longer knows more than what is usual. Tap a day to choose it.</p>
+    <div id="chart" class="lr-chart"></div>
+    <p id="readout" class="lr-readout"></p>
+    <ul class="lr-legend" aria-hidden="true">
+      <li><span class="lr-sw h"></span>Forecast highs</li>
+      <li><span class="lr-sw l"></span>Forecast lows</li>
+      <li><span class="lr-sw n"></span>Usual range</li>
+      <li><span class="lr-sw r"></span>Chance of rain</li>
+      <li><span class="lr-sw u"></span>Usual rain chance</li>
+      <li><span class="lr-sw k"></span>Forecast stops knowing more</li>
+    </ul>
+    <p id="bias" class="acc-note"></p>
+  </section>
+
+  <section class="acc-card" aria-labelledby="weeksTitle">
+    <h2 id="weeksTitle" class="acc-title">Week by week</h2>
+    <div id="weeks" class="acc-wrap"></div>
+    <p class="acc-note">Each week against ECMWF's own record of that week in past years. "Likely" means two-thirds or more of the 51 runs agree.</p>
+  </section>
+
+  <section class="acc-card" aria-labelledby="monthsTitle">
+    <h2 id="monthsTitle" class="acc-title">The months ahead</h2>
+    <div id="months" class="acc-wrap"></div>
+    <p class="acc-note">The average of ECMWF SEAS5's 51 runs, issued monthly, for each month as a whole. It shifts the odds for the month; it says nothing about particular days. Seasonal forecasts do best in the tropics and least well in mid-latitude winters.</p>
+  </section>
+
+  <noscript><p class="status">This page needs JavaScript: your browser fetches the forecasts and compares them itself, and nothing is tracked.</p></noscript>
+
+  <section class="acc-card acc-text" aria-labelledby="limitsTitle">
+    <h2 id="limitsTitle">How to read this, and its limits</h2>
+    <ul>
+      <li><strong>One model, run many times.</strong> Everything here is ECMWF's: its 46-day forecast (EC46, 51 runs, updated daily) and its seasonal forecast (SEAS5, 51 runs, about six months ahead, updated monthly). Each run starts from a slightly different picture of today's weather, so where the runs agree the forecast is confident, and where they spread out it is not. They are coarse, on a grid of about 36 km, so a valley, a coast or a hilltop can differ from them. For the next 10 days, the <a href="/">nine-model forecast</a> is more detailed.</li>
+      <li><strong>Where the line falls.</strong> The marked day is the first of three in a row on which the middle 80% of the runs spreads across at least 80% of the usual range for the time of year (highs and lows taken together). Past it the runs disagree about as much as the weather varies from year to year: they can still lean warmer or cooler, but they cannot pick out a day.</li>
+      <li><strong>"Usual" is the last 15 years.</strong> It comes from ERA5, the Copernicus reanalysis of past weather, for 2011 to 2025: every day within a week either side of the date. The usual high is the middle 80% of those days' highs, and the usual rain chance is the share of them with 1 mm or more of rain (or melted snow). ERA5 is a grid of about 9 to 25 km, so it smooths out very local effects.</li>
+      <li><strong>Adjusted for the model's own habits here.</strong> A model can run warm or cold at a particular spot, and its highs and lows can be off by different amounts. Each is shifted by the gap between the runs' average over the 46 days, less the forecast's own warm or cold signal for each week, and ERA5's usual average for the same days. Rain chances are scaled by how often the runs give rain in their later weeks compared with how often ERA5 shows it for those days. Both adjustments are shown under the chart when they matter.</li>
+      <li><strong>Odds, not promises.</strong> "Likely warmer" means at least two-thirds of the runs are warmer than usual; "no clear lean" means they split. Even a strong lean leaves room for the other outcome.</li>
+    </ul>
+  </section>
+
+  <section class="acc-card acc-text faq" aria-labelledby="faqTitle">
+    <h2 id="faqTitle">Questions about long-range forecasts</h2>
+    <h3>How far ahead can the weather be forecast?</h3>
+    <p>Day-to-day detail can be forecast about one to two weeks ahead, depending on the place and the season. After that a forecast can still shift the odds that a week or a month will be warmer, cooler, wetter or drier than usual, but it cannot pick out the weather on a particular day. The chart on this page marks the day the forecast for your place stops knowing more than the usual range.</p>
+    <h3>Is a 30-day forecast accurate?</h3>
+    <p>Not as one number per day. Checks of day-by-day forecasts made 30 to 90 days ahead have found them no more accurate than the long-term average once they are more than about two weeks out. A long-range forecast is useful as odds: how likely a week or a month is to be warmer or wetter than usual.</p>
+    <h3>Why doesn't this page give one temperature for each day?</h3>
+    <p>Because a month ahead that number would be made up. The long-range model is run 51 times from slightly different starting points, and a month out the runs disagree about as much as the weather varies from one year to the next. This page shows the range they give, what is usual for the date, and which way the runs lean.</p>
+    <h3>Where does the forecast come from?</h3>
+    <p>From the European Centre for Medium-Range Weather Forecasts (ECMWF): its 46-day forecast (EC46, 51 runs, updated daily) and its seasonal forecast (SEAS5, 51 runs, about six months ahead, updated monthly), through Open-Meteo's free seasonal forecast service. The usual weather comes from ERA5, the Copernicus reanalysis of past weather, for 2011 to 2025.</p>
+    <h3>Is anything sent or stored?</h3>
+    <p>Nothing is tracked and there is no account. The coordinates of the place you choose go to Open-Meteo to fetch the forecasts and the record of past weather, and anything you type in the search box goes to Photon to look the place up. Your choices, and the usual weather for places you have looked at, are stored in this browser only.</p>
+  </section>
+
+  <p class="footer">Long-range forecasts: ECMWF EC46 and SEAS5 through <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a>'s seasonal forecast service (CC BY 4.0); usual weather from ERA5 reanalysis through Open-Meteo (CC BY 4.0). Contains modified Copernicus Climate Change Service information 2026.
+    Place search by <a href="https://photon.komoot.io/" rel="noopener">Photon</a>, data © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> contributors.
+    Everything is worked out in your browser; no cookies or analytics.
+    Free, open source (MIT). <a href="/">Weather Models</a> · <a href="/most-accurate-weather-forecast/">Most accurate weather model</a> · <a href="/weather-models-explained/">Weather models explained</a> · More tools at <a href="https://games.adamwoodland.com/">Adam's Arcade</a> · Made by <a href="https://adamwoodland.com/">Adam Woodland</a> · <a href="https://adamwoodland.com/privacy.html">Privacy</a> · Questions: <a href="mailto:adam@weathermodels.app">adam@weathermodels.app</a>. Design, code and content developed with the assistance of AI (Anthropic Claude).</p>
+</main>
+
+<script src="/long-range.js"></script>
+</body>
+</html>

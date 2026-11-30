@@ -1,0 +1,61 @@
+/* /30-day-forecast/ (prototype) — on top of style.css and accuracy.css, using their colour variables so
+   the sky colours, night and Dark mode all apply. No inline CSS (strict-CSP fleet): the chart's SVG is
+   coloured through these classes. */
+
+.lr-pick { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 4px 0 12px; }
+.lr-pick input[type="date"] {
+  font: inherit; padding: 6px 8px; min-height: 36px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
+}
+html[data-night="1"] .lr-pick input[type="date"], html[data-mode="dark"] .lr-pick input[type="date"] { color-scheme: dark; }
+
+.lr-answer h3 { margin: 2px 0 6px; font-size: 1.05rem; }
+.lr-answer p { margin: 6px 0; }
+.lr-answer .lr-verdict { font-weight: 600; }
+.lr-answer .lr-usual { color: var(--dim); }
+.lr-answer a { color: var(--accent); display: inline-block; padding: 4px 0; }
+.lr-answer:empty { display: none; }
+
+.lr-intro { margin: 0 0 6px; color: var(--dim); font-size: .9em; }
+.lr-readout { margin: 6px 0 0; font-size: .88em; color: var(--text); min-height: 2.6em; font-variant-numeric: tabular-nums; }
+
+/* the chart */
+.lr-chart { margin: 8px 0 0; touch-action: pan-y; }
+.lr-chart svg { display: block; max-width: 100%; height: auto; cursor: crosshair; overflow: visible; }
+.lr-chart text { fill: var(--dim); font-size: 11px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.lr-chart text.lr-knowtxt { fill: var(--spread); font-weight: 600; }
+.lr-grid { stroke: var(--line-soft); stroke-width: 1; }
+.lr-axis { stroke: var(--line); stroke-width: 1; }
+.lr-nband { fill: var(--dim); fill-opacity: .16; }
+.lr-nmid { fill: none; stroke: var(--dim); stroke-width: 1; stroke-dasharray: 4 3; stroke-opacity: .8; }
+.lr-hband { fill: var(--v-warm); fill-opacity: .34; }
+.lr-hmid { fill: none; stroke: var(--v-warm); stroke-width: 2; stroke-linejoin: round; }
+.lr-lband { fill: var(--v-cold); fill-opacity: .30; }
+.lr-lmid { fill: none; stroke: var(--v-cold); stroke-width: 2; stroke-linejoin: round; }
+.lr-know { stroke: var(--spread); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.lr-rain { fill: var(--v-wet); fill-opacity: .55; }
+.lr-rainusual { fill: none; stroke: var(--text); stroke-width: 1.2; stroke-opacity: .55; }
+.lr-sel { fill: var(--accent-soft); }
+.lr-hover { stroke: var(--accent); stroke-width: 1; }
+
+.lr-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 8px 0 0; padding: 0; font-size: .82em; color: var(--dim); }
+.lr-legend li { display: flex; align-items: center; gap: 6px; }
+.lr-sw { display: inline-block; width: 18px; height: 10px; border-radius: 2px; }
+.lr-sw.h { background: var(--v-warm); opacity: .6; }
+.lr-sw.l { background: var(--v-cold); opacity: .55; }
+.lr-sw.n { background: var(--dim); opacity: .3; }
+.lr-sw.r { background: var(--v-wet); opacity: .6; }
+.lr-sw.u { height: 0; border-top: 2px solid var(--text); opacity: .55; border-radius: 0; }
+.lr-sw.k { height: 0; border-top: 2px dashed var(--spread); border-radius: 0; }
+#bias:empty { display: none; }
+
+/* week and month tables: wrap the explanations, unlike the league table */
+table.lr-table td { white-space: normal; min-width: 9em; }
+table.lr-table td strong { font-weight: 600; }
+
+@media (max-width: 600px) {
+  .lr-pick .seg { flex-wrap: wrap; }
+  /* three columns in a phone's width: let every cell wrap */
+  table.lr-table th, table.lr-table td { white-space: normal; min-width: 0; padding: 6px 5px; }
+  table.lr-table .org { font-size: .78em; }
+}

@@ -682,20 +682,28 @@ main:focus { outline: none; }
 .status .again { margin-left: 6px; }
 
 /* collapsed About / FAQ: present for readers and crawlers, out of the way for everyone else */
-/* link to the accuracy league table, between the settings and About */
-.acc-promo {
+/* under the table: "After Thu 10 Dec? See the 30-day forecast for …" (filled in by app.js) */
+.further { margin: 10px 2px 0; color: var(--text-bg); font-size: .95em; }
+.further a { display: inline-block; padding: 4px 0; }   /* at least 24 px tall to tap */
+
+/* cards to the accuracy league table and the 30-day forecast, between the settings and About: side by
+   side while both fit at 22rem, one above the other below that. Neutral names: ad-blockers hide .promo. */
+.onward {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 12px; margin: 18px 0 0;
+}
+.go-card {
   display: flex; align-items: center; gap: 12px;
-  width: fit-content; max-width: 100%; box-sizing: border-box;
-  margin: 18px 0 0; padding: 10px 16px;
+  min-width: 0; box-sizing: border-box; padding: 10px 16px;
   background: var(--card); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: var(--shadow); text-decoration: none;
 }
-.acc-promo:hover { border-color: var(--accent); }
-.acc-promo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.acc-promo-icon { font-size: 1.5em; line-height: 1; }
-.acc-promo strong { display: block; color: var(--accent); }
-.acc-promo-sub { display: block; color: var(--dim); font-size: .88em; }
+.go-card:hover { border-color: var(--accent); }
+.go-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.go-card-icon { font-size: 1.5em; line-height: 1; }
+.go-card strong { display: block; color: var(--accent); }
+.go-card-sub { display: block; color: var(--dim); font-size: .88em; }
 
 .about { margin: 18px 0 0; color: var(--dim-bg); font-size: .88em; }
 .about summary { cursor: pointer; color: var(--dim-bg); width: max-content; }
@@ -751,7 +759,7 @@ main:focus { outline: none; }
     color-scheme: light;
   }
   body { background: #fff; font-size: 12px; }
-  .skip, .tabs, .loc, .bar, .bar-toggle, .panel, #pop, .about, .footer, .status, .chev { display: none !important; }
+  .skip, .tabs, .loc, .bar, .bar-toggle, .panel, #pop, .about, .footer, .status, .chev, .further, .onward { display: none !important; }
   .top { padding: 0 0 6px; }
   .fc-wrap, .fc-wrap.scroll { box-shadow: none; border-color: #999; margin: 0; overflow: visible; }
   .fc thead th { position: static; }
