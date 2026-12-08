@@ -15,10 +15,16 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   Météo-France ARPEGE, ECCC GEM, JMA and CMA GRAPES. The "seamless" variants blend each agency's
   regional high-resolution model where one exists, so the same list works worldwide. Switch any
   model off and every cell recomputes.
-- **23 columns to choose from**, drag or arrow them into any order: temperature high/low,
-  feels-like, rain, chance of rain, wet hours, snow, wind, wind average, gusts, wind direction
+- **24 columns to choose from**, drag or arrow them into any order: temperature high/low,
+  feels-like, rain, chance of rain, rain odds, wet hours, snow, wind, wind average, gusts, wind direction
   (circular mean), cloud, low/mid/high cloud (without GEM, whose layers don't match its own total), visibility, humidity, dew point, pressure, sunshine, UV and a "Sky" summary
   (the most common WMO weather code, with how many models agree).
+- **Rain odds:** the chance of under 1 mm, 1 to 5 mm and over 5 mm of precipitation in the day,
+  from Open-Meteo's ensemble API: every run of the ECMWF IFS (51), ECMWF AIFS (51), GFS (31),
+  ICON (40, about a week ahead), GEM (21) and UKMO (18) ensembles. Each run's day total is added up
+  from the same 24 local hours as the Rain column; a model's chance is the share of its runs in each
+  band, and the cell is the mean of those models, each counted once (pooling the runs would let the
+  two 51-run ECMWF ensembles outvote the rest). Fetched only while the column is on show.
 - **Trend arrows** on most number columns (High, Low, Feels high/low, Rain, Snow, Wind, Wind avg,
   Gusts, Cloud, Humidity, Dew point, Pressure, Sunshine): whether the models' mean has moved by a
   meaningful amount (1°, 1 mm, 5 km/h, 15% cloud…) since their forecast made three days ahead (or two,
@@ -55,9 +61,10 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   lows are corrected for the model's own bias at the place separately, rain chances by its wet-day
   rate. The day the forecast "knows no more" is the first of three days in a row where the runs'
   spread reaches 80% of the usual spread.
-- Three keyless, CORS-enabled Open-Meteo requests per place: daily variables (the table renders
-  from this first), hourly variables (fills the expandable rows and the day totals), and the
-  previous-runs API (trend arrows). All models come back in one response each.
+- Four keyless, CORS-enabled Open-Meteo requests per place: daily variables (the table renders
+  from this first), hourly variables (fills the expandable rows and the day totals), the
+  previous-runs API (trend arrows) and the ensemble API (Rain odds, about 15 KB compressed). All
+  models come back in one response each.
 - The day totals (rain, snow, sunshine, wet hours) are added up per model from the same hours the
   expanded rows show, so a day always matches its own rows; until the hourly data arrives those
   cells show a dash. Open-Meteo's own daily totals for the 3- and 6-hourly models (ECMWF IFS,
@@ -86,7 +93,7 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
 ## Privacy
 
 Two things leave your browser, both over HTTPS: the coordinates of the chosen place go to
-Open-Meteo (forecast, hourly and previous-runs requests), and your search text, or your position
+Open-Meteo (forecast, hourly, previous-runs and ensemble requests), and your search text, or your position
 if you press "Find me", goes to Photon for the place lookup. Nothing else is sent anywhere. There
 are no cookies, no accounts and no analytics; settings live in `localStorage` only.
 

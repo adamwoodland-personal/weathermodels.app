@@ -6,6 +6,8 @@
  *   3. previous-runs API                 -> what each model forecast 1, 2 and 3 days ahead, for the drift arrows
  *                                           (only for the arrow columns on show; more are fetched when a
  *                                           column is switched on)
+ *   4. ensemble API                      -> every run of six models' ensembles, for the Rain odds column
+ *                                           (only while that column is on show)
  * Each cell shows min / mean / max across whichever models are switched on (circular mean for wind
  * direction, most-common answer for the weather code). Hover a cell for a tooltip, or tap/click it
  * for the same breakdown in a popover (touch devices have no hover).
@@ -53,6 +55,23 @@
   var MODEL = {};
   MODELS.forEach(function (m) { MODEL[m.id] = m; });
 
+  /* Rain odds: each model's ensemble (the same model run many times from slightly different starts) on
+   * Open-Meteo's ensemble API. `ask` is the name the request uses, `key` the suffix its answer puts on
+   * each run's series (precipitation_member07_ncep_gefs_seamless); either is accepted in case Open-Meteo
+   * renames one. Runs and reach as found on 2026-12-09: ECMWF IFS 51 runs, 15 days; AIFS 51, 15; GFS
+   * (GEFS) 31, 16; ICON-EPS 40, 7.5; GEM 21, 16; UKMO MOGREPS-G 18, about 8-10. ARPEGE, JMA and CMA
+   * have no ensemble there. The request is always in millimetres, because the bands are. */
+  var ENS_API = 'https://ensemble-api.open-meteo.com/v1/ensemble';
+  var ENSEMBLES = {
+    ecmwf_ifs025:         { ask: 'ecmwf_ifs025',              key: 'ecmwf_ifs025_ensemble' },
+    ecmwf_aifs025_single: { ask: 'ecmwf_aifs025_ensemble',    key: 'ecmwf_aifs025_ensemble' },
+    gfs_seamless:         { ask: 'gfs_seamless',              key: 'ncep_gefs_seamless' },
+    icon_seamless:        { ask: 'icon_seamless',             key: 'icon_seamless_eps' },
+    ukmo_seamless:        { ask: 'ukmo_global_ensemble_20km', key: 'ukmo_global_ensemble_20km' },
+    gem_seamless:         { ask: 'gem_global',                key: 'gem_global_ensemble' }
+  };
+  var ODDS_MM = [1, 5];   // the bands: under 1 mm, 1 to 5 mm, over 5 mm (1 and 5 themselves fall in the middle band)
+
   /* ---------------- column catalogue ----------------
    * kind   -> unit, formatter and CSS class (see KINDS). `hkind` overrides it for hour rows.
    * wide   -> min–max spread that flags disagreement, in the metric unit Open-Meteo returns
@@ -89,6 +108,8 @@
     // visibility, held in km or miles (see clean) and capped at VIS_CAP, which shows as "20+" / "12+"
     dist:   { cls: 'mm',  sign: '',  scale: 0.6214,   agg: 'min',  unit: function (imp) { return imp ? 'mi' : 'km'; },
               fmt: function (v, imp) { return v >= visCap(imp) - 1e-9 ? (imp ? '12+' : '20+') : v < 0.05 ? '<0.1' : v < 9.95 ? v.toFixed(1) : String(Math.max(10, Math.floor(v))); } },   // "<0.1", not "0.0" (fog under 50 m is not zero); floor, so 19.6 never reads as the cap; 9.95-9.99 rounds to 10 as toFixed would
+    // Rain odds: three chances per day (see ODDS_MM); the header's small line names the bands
+    odds:   { cls: 'odds', odds: true, agg: 'mean', unit: function (imp) { return imp ? '<.04 · .04–.2 · >.2 in' : '<1 · 1–5 · >5 mm'; } },
     dir:    { cls: 'dir', circular: true, agg: 'dir', unit: function () { return 'from'; } },
     code:   { cls: 'code', categorical: true, agg: 'mode', unit: function () { return ''; } }
   };
@@ -111,6 +132,10 @@
       desc: 'Total precipitation for the day: rain, showers and melted snow. Hour rows show the amount falling in that hour. The small arrow shows whether the models’ mean has moved by 1 mm or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
     { key: 'pop',       label: 'Chance',     kind: 'pct',    daily: 'precipitation_probability_max', hourly: 'precipitation_probability', wide: 40,
       desc: 'Chance of at least 0.1 mm of precipitation in an hour, from each model’s ensemble spread. The day value is the wettest hour’s chance. Only ECMWF IFS, GFS, ICON, UKMO and GEM publish it.' },
+    // Rain odds: built from every run of six ensembles (loadEns, attachEns), not from the forecast API.
+    // `after`: a returning visitor's saved view gets it next to Chance, switched on if Chance is (load).
+    { key: 'rainOdds',  label: 'Rain odds',  kind: 'odds',   daily: 'rain_odds', ens: true,          hourly: null,                        wide: 40, after: 'pop',
+      desc: 'The chance of under 1 mm, 1 to 5 mm and over 5 mm of precipitation in the whole day, snow counted as its melted water (under 0.04, 0.04 to 0.2 and over 0.2 inches). Each model with an ensemble runs many times from slightly different starting points; the chance is the share of its runs that give the day that much, and the cell shows the mean of those models, each counted once. Six models have one: ECMWF IFS (51 runs), ECMWF AIFS (51), GFS (31), ICON (40, about a week ahead), GEM (21) and UKMO (18). The bar shows the same three chances. Chance, beside it, is the wettest single hour’s chance of any precipitation. Purple when the models’ chance of 1 mm or more differs by 40 points or more. Day rows only.' },
     { key: 'wetHours',  label: 'Wet hours',  kind: 'hours',  daily: 'precipitation_hours',           hourly: null,                        wide: 4,
       desc: 'Number of hours in the day with measurable precipitation. Day rows only.' },
     { key: 'snow',      label: 'Snow',       kind: 'snow',   daily: 'snowfall_sum',                  hourly: 'snowfall',                  wide: 3, hwide: 1,
@@ -163,10 +188,10 @@
   ];
   var COL = {};
   COLUMNS.forEach(function (c) { COL[c.key] = c; });
-  var DEFAULT_COLS = ['high', 'low', 'rain', 'pop', 'wind', 'sky'];
+  var DEFAULT_COLS = ['high', 'low', 'rain', 'pop', 'rainOdds', 'wind', 'sky'];
   var DAILY_VARS = uniq(COLUMNS.map(function (c) { return c.daily; }));
-  // what the daily request asks for: the fromHours names are this page's own, not Open-Meteo's
-  var API_DAILY_VARS = uniq(COLUMNS.filter(function (c) { return !c.fromHours; }).map(function (c) { return c.daily; }));
+  // what the daily request asks for: the fromHours and ensemble names are this page's own, not Open-Meteo's
+  var API_DAILY_VARS = uniq(COLUMNS.filter(function (c) { return !c.fromHours && !c.ens; }).map(function (c) { return c.daily; }));
   var HOURLY_VARS = uniq(COLUMNS.map(function (c) { return c.hourly; }));
   var HKIND = {};   // hourly variable -> kind name (for 3-hour aggregation)
   COLUMNS.forEach(function (c) { if (c.hourly && !HKIND[c.hourly]) HKIND[c.hourly] = c.hkind || c.kind; });
@@ -230,6 +255,7 @@
     prevVars: {},         // hourly variable -> true once its earlier runs are fetched (or failed) for this place
     prevPending: {},      // hourly variable -> true while its request is in flight
     hourlyError: null,    // sticks until the next refresh, even after the trend request succeeds
+    ensState: '',         // the ensemble runs for Rain odds: '' not asked for yet, 'wait' in flight, 'done', 'fail'
     fetchedAt: 0,         // when the daily forecast last arrived (drives the 'updated' note and re-fetching)
     nowShown: '',         // the hour key the table was last rendered for
     open: {},             // date -> boolean (expanded)
@@ -332,7 +358,11 @@
       if (COL[c.key] && !seen[c.key]) { seen[c.key] = true; state.cols.push({ key: c.key, on: !!c.on }); }
     });
     COLUMNS.forEach(function (c) {
-      if (!seen[c.key]) state.cols.push({ key: c.key, on: !saved.cols && DEFAULT_COLS.indexOf(c.key) >= 0 });
+      if (seen[c.key]) return;
+      // a saved view that predates a column with `after` gets it beside that column, shown if that one is
+      var next = saved.cols && c.after ? state.cols.findIndex(function (x) { return x.key === c.after; }) : -1;
+      if (next >= 0) state.cols.splice(next + 1, 0, { key: c.key, on: state.cols[next].on });
+      else state.cols.push({ key: c.key, on: !saved.cols && DEFAULT_COLS.indexOf(c.key) >= 0 });
     });
 
     // a shared link overrides the saved view
@@ -499,6 +529,18 @@
     return getJson(u, 'Previous runs');
   }
 
+  // every run of the six ensembles, hourly precipitation in mm (about 15 KB compressed for 10 days)
+  function fetchEns(place) {
+    var u = new URL(ENS_API);
+    u.searchParams.set('latitude', place.lat);
+    u.searchParams.set('longitude', place.lon);
+    u.searchParams.set('timezone', 'auto');
+    u.searchParams.set('forecast_days', String(DAYS));
+    u.searchParams.set('hourly', 'precipitation');
+    u.searchParams.set('models', Object.keys(ENSEMBLES).map(function (id) { return ENSEMBLES[id].ask; }).join(','));
+    return getJson(u, 'Open-Meteo ensembles');
+  }
+
   /* Place search: Photon (OpenStreetMap) first, Open-Meteo's GeoNames geocoder as fallback. */
 
   function geocodeOpenMeteo(q) {
@@ -652,6 +694,52 @@
     state.data.days.forEach(function (day) {
       Object.keys(FROM_HOURS).forEach(function (v) { day.vals[v] = day.api[v]; });
     });
+  }
+
+  /* Rain odds from the ensemble answer: day.vals.rain_odds[modelId] = {p: [under 1, 1-5, over 5], n: runs}.
+   * Each run's day total is added up from its own 24 local hours, as the Rain column's are (see FROM_HOURS):
+   * Open-Meteo's daily total for the 3- and 6-hourly ensembles (ECMWF IFS and AIFS, GFS, GEM) covers a
+   * window starting 2-5 hours before local midnight (checked at London, 2026-12-09), while ICON's and
+   * UKMO's hourly ones agree exactly. A run missing any hour of the day is left out of that day, and a
+   * model with fewer than 5 complete runs gets no odds for it. The control run counts as one of the runs. */
+  function attachEns(j) {
+    var h = j.hourly, at = {}, runs = {};
+    h.time.forEach(function (t, i) { at[t] = Object.prototype.hasOwnProperty.call(at, t) ? null : i; });   // repeated: not trusted
+    var bySuffix = {};
+    Object.keys(ENSEMBLES).forEach(function (id) { bySuffix[ENSEMBLES[id].key] = id; bySuffix[ENSEMBLES[id].ask] = id; });
+    Object.keys(h).forEach(function (k) {
+      var m = /^precipitation(?:_member\d+)?_(.+)$/.exec(k), id = m && bySuffix[m[1]];
+      if (id) (runs[id] = runs[id] || []).push(h[k]);
+    });
+    state.data.days.forEach(function (day) {
+      var odds = day.vals.rain_odds = {};
+      Object.keys(runs).forEach(function (id) {
+        var count = [0, 0, 0], n = 0;
+        runs[id].forEach(function (arr) {
+          var total = 0;
+          for (var k = 0; k < DAY_HOURS.length; k++) {
+            var i = at[day.date + DAY_HOURS[k]], v = i == null ? null : arr[i];
+            if (v == null) return;   // a missing hour: this run has no total for the day
+            total += v < 0 ? 0 : v;
+          }
+          total = Math.round(total * 1e6) / 1e6;   // drop float noise, so 10 × 0.1 is 1, not 0.9999999
+          count[total < ODDS_MM[0] ? 0 : total <= ODDS_MM[1] ? 1 : 2]++;
+          n++;
+        });
+        if (n >= 5) odds[id] = { p: count.map(function (c) { return c / n; }), n: n };
+      });
+    });
+  }
+
+  // whole percentages that add up to 100 (largest remainder), for three chances that are shown together
+  function pct100(p) {
+    var raw = p.map(function (x) { return x * 100; });
+    var out = raw.map(Math.floor);
+    var left = 100 - out.reduce(function (a, b) { return a + b; }, 0);
+    raw.map(function (x, i) { return { i: i, r: x - Math.floor(x) }; })
+      .sort(function (a, b) { return b.r - a.r; })
+      .slice(0, left).forEach(function (o) { out[o.i]++; });
+    return out;
   }
 
   /* Where an earlier-run series is really the latest run. Open-Meteo's `_previous_dayN` is, for each
@@ -957,6 +1045,7 @@
     var kind = KINDS[hourly && col.hkind ? col.hkind : col.kind];
     var per = collect(values);
     var out = { kind: kind, per: per, n: per.length, N: enabledCount(), rows: [] };
+    if (kind.odds) return describeOdds(col, per, out);
     if (!per.length) return out;
     var imp = imperial();
 
@@ -996,6 +1085,42 @@
     return out;
   }
 
+  // Rain odds: the mean of the switched-on models' chances, each model counted once however many runs it has
+  // (pooling the runs would let ECMWF's two 51-run ensembles outvote the rest). out.pct = [under 1, 1-5, over 5]
+  // as whole percentages adding up to 100; wide when the models' chance of 1 mm or more differs by col.wide points.
+  function describeOdds(col, per, out) {
+    out.N = MODELS.filter(function (m) { return state.enabled[m.id] && ENSEMBLES[m.id]; }).length;
+    if (!per.length) return out;
+    var mean = [0, 1, 2].map(function (b) {
+      return per.reduce(function (a, p) { return a + p.v.p[b]; }, 0) / per.length;
+    });
+    // each model's chances as shown in its popover row, so the range and the purple agree with those rows
+    var shown = per.map(function (p) { var q = pct100(p.v.p); return { model: p.model, q: q, n: p.v.n, wet: q[1] + q[2] }; });
+    var wet = shown.map(function (s) { return s.wet; });
+    out.pct = pct100(mean);
+    out.runs = per.reduce(function (a, p) { return a + p.v.n; }, 0);
+    out.wetLo = Math.min.apply(null, wet);
+    out.wetHi = Math.max.apply(null, wet);
+    out.wide = per.length > 1 && out.wetHi - out.wetLo >= col.wide;
+    out.rows = shown.sort(function (a, b) { return a.wet - b.wet || a.q[2] - b.q[2]; })
+      .map(function (s) { return { model: s.model, text: s.q.join(' · ') + ' (' + s.n + ' runs)' }; });
+    return out;
+  }
+  function oddsBands(imp) {
+    return imp ? ['under 0.04 in', '0.04 to 0.2 in', 'over 0.2 in'] : ['under 1 mm', '1 to 5 mm', 'over 5 mm'];
+  }
+  function oddsText(pct, imp) {
+    var b = oddsBands(imp);
+    return b.map(function (name, i) { return name + ' ' + pct[i] + '%'; }).join(' · ');
+  }
+  // why a Rain odds cell is empty
+  function oddsWhy(d) {
+    if (!d.N) return 'None of the models with an ensemble (ECMWF IFS, AIFS, GFS, ICON, GEM, UKMO) is switched on';
+    if (state.ensState === 'fail') return 'The ensemble forecasts did not load';
+    if (state.ensState !== 'done') return 'Waiting for the ensemble forecasts';
+    return 'No ensemble reaches this day';
+  }
+
   // one decimal for the trend, so a sub-degree shift does not read as "22 -> 22 (+1)"
   function fine(kind, v, imp) {
     if (kind.cls === 'deg') return v.toFixed(1) + kind.sign;
@@ -1022,7 +1147,10 @@
 
   function tooltip(col, d) {
     if (!d.n) return '';
-    var lines = [d.n + ' of ' + d.N + ' sources'].concat(d.rows.map(function (r) { return r.model.name + ' ' + r.text; }));
+    var head = d.kind.odds
+      ? [oddsText(d.pct, imperial()), 'Mean of ' + d.n + ' of ' + d.N + ' ensembles, ' + d.runs + ' runs:']
+      : [d.n + ' of ' + d.N + ' sources'];
+    var lines = head.concat(d.rows.map(function (r) { return r.model.name + ' ' + r.text; }));
     if (d.drift !== undefined) {
       var t = driftText(col, d.drift);
       if (t) lines.push('', t);
@@ -1039,11 +1167,23 @@
     var attrs = (span > 1 ? ' colspan="' + span + '"' : '') + ref;
     if (!d.n) {
       var waiting = !hourly && !state.hourlyReady && FROM_HOURS[col.daily];   // a day total still to be added up
-      return '<td class="stat none ' + kind.cls + '"' + attrs + (waiting ? ' title="Waiting for the hourly data"' : '') + '>—</td>';
+      var why = kind.odds ? oddsWhy(d) : waiting ? 'Waiting for the hourly data' : '';
+      return '<td class="stat none ' + kind.cls + '"' + attrs + (why ? ' title="' + esc(why) + '"' : '') + '>—</td>';
     }
     attrs += ' tabindex="0" role="button" aria-haspopup="dialog"';   // keyboard: Enter/Space opens the popover
     var cls = 'stat ' + kind.cls + (d.wide ? ' wide' : '') + (d.zero ? ' zero' : '');
     var title = ' title="' + esc(tooltip(col, d)) + '"';
+
+    if (kind.odds) {
+      // three numbers over a bar of the same three shares; the bar is SVG geometry, not a style attribute (CSP)
+      var p = d.pct, x1 = p[0], x2 = p[0] + p[1];
+      return '<td class="' + cls + '"' + title + attrs + '>' +
+        '<span class="sr">' + esc(oddsText(p, imperial())) + '</span>' +
+        '<span class="ob" aria-hidden="true"><span class="ov">' + p.map(function (v, i) { return '<span class="o' + i + (v ? '' : ' z') + '">' + v + '</span>'; }).join('') + '</span>' +
+        '<svg class="obar" viewBox="0 0 100 4" preserveAspectRatio="none">' +
+        '<rect class="o0" x="0" width="' + x1 + '" height="4"/><rect class="o1" x="' + x1 + '" width="' + p[1] + '" height="4"/>' +
+        '<rect class="o2" x="' + x2 + '" width="' + p[2] + '" height="4"/></svg></span></td>';
+    }
 
     if (kind.categorical) {
       var ic = skyIcon(d.code);
@@ -1084,6 +1224,7 @@
       t.tabIndex = 0;
       t.setAttribute('role', 'button');
       t.setAttribute('aria-haspopup', 'dialog');
+      if (kind.odds) t.className = 'odds';   // its band labels sit on a second line, on phones too
       var lbl = document.createElement('span');
       lbl.className = 'lbl';
       lbl.textContent = c.label;
@@ -1267,7 +1408,9 @@
       box.appendChild(h);
       if (!d.n) { box.appendChild(el('p', 'n', 'No model has a value here.')); return; }
       var sum = el('p', 'n');
-      if (kind.categorical) sum.textContent = d.agree + ' of ' + d.n + ' models say ' + wmo(d.code) + '.';
+      if (kind.odds) sum.textContent = oddsText(d.pct, imperial()) + '. The mean of ' + d.n + ' of ' + d.N +
+        ' ensembles (' + d.runs + ' runs); each model’s own chances below, in the same order.';
+      else if (kind.categorical) sum.textContent = d.agree + ' of ' + d.n + ' models say ' + wmo(d.code) + '.';
       else if (d.n === 1) sum.textContent = 'One source only, so no spread to show.';
       else if (kind.circular) sum.textContent = 'from ' + d.lo + ' to ' + d.hi + ' (circular mean ' + compass(d.meanDeg) + ') · ' + d.n + ' of ' + d.N + ' sources';
       else sum.textContent = 'min ' + d.lo + ' · ' + state.avg + ' ' + d.mean + (kind.sign || '') + ' · max ' + d.hi +
@@ -1284,6 +1427,11 @@
         ul.appendChild(li);
       });
       box.appendChild(ul);
+      if (kind.odds) {
+        box.appendChild(el('p', 'trend', 'Chance of ' + (imperial() ? '0.04 in' : '1 mm') + ' or more: ' +
+          (d.n > 1 ? d.wetLo + '% to ' + d.wetHi + '% across the models' + (d.wide ? ', so they disagree.' : '.') : d.wetHi + '%.') +
+          ' ARPEGE, JMA and CMA have no ensemble, so they are not counted here.'));
+      }
       if (d.drift !== undefined) {
         var t = driftText(col, d.drift);
         if (t) box.appendChild(el('p', 'trend', t));
@@ -1297,6 +1445,11 @@
       var unit = KINDS[col.kind].unit(imperial());
       box.appendChild(el('h4', null, col.label + (unit ? ' · ' + unit : '')));
       box.appendChild(el('p', 'n', col.desc));
+      if (KINDS[col.kind].odds) {
+        box.appendChild(el('p', 'trend', 'Cells read the chance of ' + oddsBands(imperial()).join(' · ') +
+          ', in %, adding up to 100: always the mean of the models, whatever the mean/median switch says. Purple outer numbers mean the models disagree.'));
+        return;
+      }
       box.appendChild(el('p', 'trend', 'Cells read min · ' + state.avg + ' · max across the models; purple outer numbers mean they disagree. The big number is tinted by its value: blue for cold or wet, orange and red for hot, strong wind or high UV.'));
     });
   }
@@ -1371,6 +1524,7 @@
       var kind = KINDS[c.kind];
       var thr = c.wide;
       if (kind.circular) { parts.push(c.label + ' 90°'); return; }
+      if (kind.odds) { parts.push(c.label + ' ' + thr + ' points of the chance of ' + (imp ? '0.04 in' : '1 mm') + ' or more'); return; }
       if (imp) thr = thr * kind.scale;
       var unit = kind.unit(imp);
       var num = kind.fmt(thr, imp).replace(/\.0+$/, '');   // "5.0" -> "5"
@@ -1536,7 +1690,7 @@
   function armSlowNote(token) {
     setTimeout(function () {
       if (token !== state.token) return;
-      if (state.data && state.hourlyReady && state.prevReady) return;
+      if (state.data && state.hourlyReady && state.prevReady && state.ensState !== 'wait') return;
       var el = $('#status');
       if (el.textContent && !el.classList.contains('err') && el.textContent.indexOf('longer than usual') < 0) {
         el.textContent += ' This is taking longer than usual, please wait.';
@@ -1549,7 +1703,8 @@
     var waiting = [];
     if (!state.hourlyReady) waiting.push('hourly detail');
     if (!state.prevReady) waiting.push('trend');
-    if (waiting.length) setStatus('Loading ' + waiting.join(' and ') + '…');
+    if (state.ensState === 'wait') waiting.push('rain odds');
+    if (waiting.length) setStatus('Loading ' + waiting.slice(0, -1).join(', ') + (waiting.length > 1 ? ' and ' : '') + waiting[waiting.length - 1] + '…');
     else if (state.hourlyError) setStatus(state.hourlyError, true);
     else setStatus('');
   }
@@ -1577,6 +1732,25 @@
     }).catch(function () {
       if (token !== state.token) return;
       done();   // no arrows for these columns, but nothing else is lost
+      loadingStatus();
+    });
+  }
+
+  // The ensemble runs behind Rain odds: asked for once per place, and only while that column is on show
+  // (about 15 KB compressed). If they fail, the column says so in its cells' titles; nothing else waits on them.
+  function loadEns(token) {
+    if (state.ensState || !visibleCols().some(function (c) { return c.ens; })) return;
+    state.ensState = 'wait';
+    fetchEns(state.place).then(function (je) {
+      if (token !== state.token) return;
+      attachEns(je);
+      state.ensState = 'done';
+      renderTable();
+      loadingStatus();
+    }).catch(function () {
+      if (token !== state.token) return;
+      state.ensState = 'fail';
+      renderTable();
       loadingStatus();
     });
   }
@@ -1613,6 +1787,7 @@
     state.hourlyReady = state.prevReady = false;
     state.prevVars = {};
     state.prevPending = {};
+    state.ensState = '';
     state.hourlyError = null;
     renderTable();
     applyTheme();   // back to the neutral look while the new place loads
@@ -1649,6 +1824,7 @@
       });
 
       loadPrev(token);
+      loadEns(token);
       loadingStatus();
     }).catch(function (e) {
       if (token !== state.token) return;
@@ -1670,7 +1846,7 @@
     save();
     renderColumns();
     renderHead();
-    if (state.data) { loadPrev(state.token); loadingStatus(); }   // a newly shown arrow column needs its earlier runs
+    if (state.data) { loadPrev(state.token); loadEns(state.token); loadingStatus(); }   // a newly shown arrow or Rain odds column needs its runs
     renderTable();
   }
 

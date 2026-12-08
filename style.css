@@ -613,6 +613,21 @@ main:focus { outline: none; }
 .stat.single .mean { margin: 0; }
 .stat.none, .stat.blank { color: var(--faint); }
 
+/* Rain odds: chance of under 1 · 1-5 · over 5 mm, over a bar of the same three shares (widths are SVG geometry) */
+.stat.odds .ob { display: inline-block; vertical-align: middle; }
+.stat.odds .ov { display: flex; justify-content: center; gap: .9ch; font-size: .9em; font-weight: 650; line-height: 1.1; }
+.stat.odds .ov span { min-width: 2.2ch; text-align: center; }
+.stat.odds .ov .o0 { color: var(--faint); font-weight: 500; }
+.stat.odds .ov .o1 { color: var(--v-wet); }
+.stat.odds .ov .o2 { color: var(--v-wet3); }
+.stat.odds .ov .z { color: var(--faint); font-weight: 500; }   /* a 0% band: no colour to draw the eye */
+.stat.odds.wide .ov .o0, .stat.odds.wide .ov .o2 { color: var(--spread); }
+.obar { display: block; width: 100%; height: 4px; margin-top: 3px; border-radius: 2px; overflow: hidden; }
+.obar .o0 { fill: var(--line); }
+.obar .o1 { fill: var(--v-wet); opacity: .6; }
+.obar .o2 { fill: var(--v-wet3); }
+.fc thead th.odds small { display: block; margin-top: 2px; }
+
 /* drift arrow: change in the models' mean since their run three days ago (fixed slot keeps alignment) */
 .drift {
   display: inline-block;

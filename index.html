@@ -93,6 +93,14 @@
   },
   {
    "@type": "Question",
+   "name": "What does the Rain odds column show?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "The chance of less than 1 mm, 1 to 5 mm and more than 5 mm of precipitation in the day, snow counted as its melted water, adding up to 100%. Six of the nine models also run an ensemble, the same forecast many times from slightly different starting points: 51 runs for ECMWF IFS and for AIFS, 31 for GFS, 40 for ICON (about a week ahead), 21 for GEM and 18 for UKMO. Each model's chance is the share of its runs that land in each band, and the cell shows the mean of those models, each counted once, so the two 51-run ECMWF ensembles do not outvote the rest. ARPEGE, JMA and CMA GRAPES have no ensemble, so they are left out of this column. Purple outer numbers mean the models' chance of 1 mm or more differs by 40 points or more. The Chance column beside it is different: the wettest single hour's chance of any precipitation."
+   }
+  },
+  {
+   "@type": "Question",
    "name": "Why can the times be an hour off around a clock change?",
    "acceptedAnswer": {
     "@type": "Answer",
@@ -228,6 +236,8 @@
       <dd>Nine global models, fetched through Open-Meteo: ECMWF IFS, ECMWF AIFS (AI), NOAA GFS, DWD ICON, Met Office UKMO, Météo-France ARPEGE, ECCC GEM, JMA and CMA GRAPES. The "seamless" variants blend in each agency's regional high-resolution model where one exists, so the same list works anywhere in the world. More about each one: <a href="/weather-models-explained/">weather models explained</a>.</dd>
       <dt>What do the small arrows mean?</dt>
       <dd>On most number columns an arrow shows that the models' average for that day has moved since their forecast for it made three days ahead (or two, or one), using Open-Meteo's archive of previous runs: by at least 1° for temperatures and dew point, 1 mm of rain, 1 cm of snow, 5 km/h of wind (4 for the day's average, 8 for gusts), 15% cloud, 8% humidity, 3 hPa of pressure or an hour of sunshine. Only the next few days have one: further ahead, the archive has nothing older than the latest forecast to compare with. Chance, UV, visibility and the low, mid and high cloud layers have no arrow because the archive does not keep them. Hover or tap the cell for the change.</dd>
+      <dt>What does the Rain odds column show?</dt>
+      <dd>The chance of less than 1 mm, 1 to 5 mm and more than 5 mm of precipitation in the day, snow counted as its melted water, adding up to 100%. Six of the nine models also run an ensemble, the same forecast many times from slightly different starting points: 51 runs for ECMWF IFS and for AIFS, 31 for GFS, 40 for ICON (about a week ahead), 21 for GEM and 18 for UKMO. Each model's chance is the share of its runs that land in each band, and the cell shows the mean of those models, each counted once, so the two 51-run ECMWF ensembles do not outvote the rest. ARPEGE, JMA and CMA GRAPES have no ensemble, so they are left out of this column. Purple outer numbers mean the models' chance of 1 mm or more differs by 40 points or more. The Chance column beside it is different: the wettest single hour's chance of any precipitation.</dd>
       <dt>Why can the times be an hour off around a clock change?</dt>
       <dd>Open-Meteo, which supplies the forecasts, gives every time at one fixed offset from UTC: the place's offset now. If the clocks change during the forecast, the times after the change stay on the old clock, an hour off local time, and so do the edges of those days. When that happens, the line under the place name says so. A day's rain adds up the hours stamped 00:00 to 23:00, each of which is the total for the hour before it.</dd>
       <dt>Is anything tracked or uploaded?</dt>
@@ -235,7 +245,7 @@
     </dl>
   </details>
 
-  <p class="footer">Forecast data via <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (CC BY 4.0), trend arrows from its previous-runs archive.
+  <p class="footer">Forecast data via <a href="https://open-meteo.com/" rel="noopener">Open-Meteo</a> (CC BY 4.0), trend arrows from its previous-runs archive, rain odds from its ensemble forecasts.
     Place search by <a href="https://photon.komoot.io/" rel="noopener">Photon</a>, data © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> contributors.
     Over HTTPS, the coordinates of the place you choose go to Open-Meteo and your search text (or "Find me" position, only when you press it) goes to Photon; nothing else leaves this browser, and no cookies or analytics are used. Place, units, sources and columns are stored locally.
     Free, open source (MIT). More tools at <a href="https://games.adamwoodland.com/">Adam's Arcade</a> · Made by <a href="https://adamwoodland.com/">Adam Woodland</a> · <a href="https://adamwoodland.com/privacy.html">Privacy</a> · Questions: <a href="mailto:adam@weathermodels.app">adam@weathermodels.app</a>. Design, code and content developed with the assistance of AI (Anthropic Claude).</p>
