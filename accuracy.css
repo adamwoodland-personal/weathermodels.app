@@ -5,6 +5,9 @@
 .acc-updated { margin: 4px 0 0; font-size: .8em; color: var(--dim-bg); }   /* the snapshot date (build-snapshot.js) */
 .crumb a { color: var(--dim-bg); display: inline-block; padding: 4px 0; }   /* at least 24 px tall to tap */
 .brand h1 { font-size: 1.45rem; line-height: 1.25; }
+/* the short answer under the H1: next to it in the HTML, drawn as a full-width row under the search,
+   so a long place name widening the search column can't rewrap it (layout shift) */
+.top > .acc-answer { order: 3; flex: 1 1 100%; margin: 0; max-width: 80ch; color: var(--text-bg); font-size: .92em; line-height: 1.45; }
 
 .acc-card {
   background: var(--card);
