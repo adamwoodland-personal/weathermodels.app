@@ -366,7 +366,7 @@
     });
 
     // a shared link overrides the saved view
-    var q = new URLSearchParams(location.search);
+    var q = linkParams();
     var at = (param(q, 'at') || '').split(',');
     if (at.length === 2 && isFinite(+at[0]) && isFinite(+at[1])) {
       var linked = { name: param(q, 'n') || (+at[0]).toFixed(2) + ', ' + (+at[1]).toFixed(2), where: param(q, 'w') || '', lat: +at[0], lon: +at[1] };
@@ -382,6 +382,23 @@
       MODELS.forEach(function (m) { state.enabled[m.id] = offIds.indexOf(m.id) < 0; });
     }
   }
+
+  // The view rides in the address after a "#", which the browser never sends to the server, so a place
+  // stays out of the CloudFront logs (changed 2026-12-14; it used to be a "?" query). Older "?" links still
+  // open: both are read, the "#" winning, and syncUrl rewrites the address as a "#" one without the "?".
+  // Kept in step with accuracy.js, long-range.js and theme-boot.js.
+  function linkParams() {
+    var q = new URLSearchParams(location.search);
+    new URLSearchParams(location.hash.slice(1)).forEach(function (v, k) { q.set(k, v); });
+    return q;
+  }
+  // A "#" address is the same page to the browser, so a link pasted over it (or a change typed into it) does
+  // not reload. Reload when the "#" holds a view other than the one this page last wrote; the skip link's
+  // "#main" has no at= and is left alone.
+  var lastHash = location.hash;
+  window.addEventListener('hashchange', function () {
+    if (location.hash !== lastHash && new URLSearchParams(location.hash.slice(1)).has('at')) location.reload();
+  });
 
   // A link query value, with up to two extra layers of %-encoding undone. Some apps encode a pasted link again
   // (Windows 11 Notepad turns "%2C" into "%252C", found 2026-11-22), and then "at" no longer splits on its comma, so
@@ -420,7 +437,7 @@
     if (state.step === 1) q.set('step', '1');
     if (state.avg === 'median') q.set('avg', 'median');
     if (state.place.temp) q.set('tmp', '1');
-    try { history.replaceState(null, '', location.pathname + '?' + q.toString()); } catch (e) { /* file:// etc. */ }
+    try { history.replaceState(null, '', location.pathname + '#' + q.toString()); lastHash = location.hash; } catch (e) { /* file:// etc. */ }
   }
 
   /* ---------------- fetching ---------------- */
@@ -1320,7 +1337,7 @@
     if (p.name) q.set('n', p.name);
     if (p.where) q.set('w', p.where);
     if (p.temp) q.set('tmp', '1');
-    return '/30-day-forecast/?' + q.toString();
+    return '/30-day-forecast/#' + q.toString();
   }
 
   function renderFurther() {

@@ -14,7 +14,8 @@
     var root = document.documentElement;
     var main = JSON.parse(localStorage.getItem('cw-v3') || 'null') || {};
     if (main.mode === 'dark') { root.setAttribute('data-mode', 'dark'); return; }
-    var at = new URLSearchParams(location.search).get('at') || '';
+    // the link's place, after "#" or (older links) "?", as app.js's linkParams
+    var at = new URLSearchParams(location.hash.slice(1)).get('at') || new URLSearchParams(location.search).get('at') || '';
     for (var i = 0; i < 2 && /%[0-9A-Fa-f]{2}/.test(at); i++) at = decodeURIComponent(at);   // re-encoded links, as app.js's param()
     at = at.split(',');
     var p = at.length === 2 && isFinite(+at[0]) && isFinite(+at[1]) ? { lat: +at[0], lon: +at[1] } : main.place;
@@ -33,3 +34,13 @@
     if (h < 6 || h >= 18) root.setAttribute('data-night', '1');
   } catch (e) { /* storage blocked: the neutral look */ }
 })();
+
+/* The skip link ("#main") would replace a "#at=..." view in the address, so a bookmark or a shared link taken
+ * afterwards would lose the place. While the address holds one, move focus without touching it. */
+document.addEventListener('click', function (e) {
+  var a = e.target.closest && e.target.closest('a[href="#main"]'), main = document.getElementById('main');
+  if (!a || !main || !/(^|[#&])at=/.test(location.hash)) return;
+  e.preventDefault();
+  main.focus();
+  main.scrollIntoView();
+});

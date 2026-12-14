@@ -74,7 +74,8 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   numbers, a vector (circular) mean for wind direction, the mode for weather codes. In the
   3-hour view rain, snow and sunshine are summed per model and everything else averaged.
 - Place, units, step, model toggles and column layout are kept in `localStorage` and mirrored
-  into the URL (`?at=lat,lon&n=…&cols=…&off=…&units=…&step=…&avg=…`), so a link reproduces a view
+  into the URL after a `#` (`#at=lat,lon&n=…&cols=…&off=…&units=…&step=…&avg=…`), which the browser never
+  sends to the server, so places stay out of its logs (older `?at=` links still open). A link reproduces a view
   exactly, including which models were switched off. `tmp=1` shows a place without remembering it.
 - Times are Open-Meteo's: every hour at one fixed UTC offset, the place's offset now, for the whole
   forecast. After a clock change inside the forecast the hours (and day edges) are an hour off local

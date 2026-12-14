@@ -403,8 +403,20 @@
     });
   }
 
+  // The link's view after "#" (kept out of the server logs) or, from an older link, after "?": as app.js's linkParams,
+  // with the same reload when a different view is pasted over the "#".
+  function linkParams() {
+    var q = new URLSearchParams(location.search);
+    new URLSearchParams(location.hash.slice(1)).forEach(function (v, k) { q.set(k, v); });
+    return q;
+  }
+  var lastHash = location.hash;
+  window.addEventListener('hashchange', function () {
+    if (location.hash !== lastHash && new URLSearchParams(location.hash.slice(1)).has('at')) location.reload();
+  });
+
   function load() {
-    var main = readJson(MAIN_KEY), own = readJson(OWN_KEY), q = new URLSearchParams(location.search);
+    var main = readJson(MAIN_KEY), own = readJson(OWN_KEY), q = linkParams();
     state.dark = main.mode === 'dark';
     if (state.dark) document.documentElement.setAttribute('data-mode', 'dark');
     state.enabled = main.enabled || {};
@@ -440,11 +452,11 @@
     if (state.lead !== 3) q.set('lead', state.lead);
     if (state.period !== 30) q.set('days', state.period);
     if (state.by !== 'temp') q.set('by', state.by);
-    history.replaceState(null, '', location.pathname + '?' + q.toString());
+    history.replaceState(null, '', location.pathname + '#' + q.toString()); lastHash = location.hash;
     var f = new URLSearchParams();
     f.set('at', q.get('at')); if (state.place.name) f.set('n', state.place.name); if (state.place.where) f.set('w', state.place.where);
-    $('#toForecast').href = '/?' + f.toString();
-    $('#toThirty').href = '/30-day-forecast/?' + f.toString();
+    $('#toForecast').href = '/#' + f.toString();
+    $('#toThirty').href = '/30-day-forecast/#' + f.toString();
   }
 
   /* Colour mode, as on the forecast page: the background follows the current hour's sky at the
