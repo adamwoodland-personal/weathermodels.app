@@ -369,7 +369,7 @@
     try {
       var m = readJson(MAIN_KEY);
       m.places = state.places;
-      m.place = state.place && !state.place.temp ? state.place : null;
+      if (!(state.place && state.place.linked)) m.place = state.place && !state.place.temp ? state.place : null;   // a tmp=1 place leaves the saved one be
       localStorage.setItem(MAIN_KEY, JSON.stringify(m));
     } catch (e) { /* private mode etc. */ }
   }
@@ -378,12 +378,27 @@
     var gone = state.places[i];
     if (!gone) return;
     state.places.splice(i, 1);
+    forgetCaches(gone);
     if (gone === state.place) {
       var next = state.places[i - 1] || state.places[i] || null;
       if (next) { setPlace(next); return; }
-      state.place = { name: gone.name, where: gone.where, lat: gone.lat, lon: gone.lon, temp: true };  // keep showing it, unsaved
+      // keep showing it, unsaved, and out of the address (gone), so a reload does not add it back
+      state.place = { name: gone.name, where: gone.where, lat: gone.lat, lon: gone.lon, temp: true, gone: true };
     }
-    writeMain(); renderPlace();
+    writeMain(); renderPlace(); save();
+  }
+  // Coordinates are stored only for a place in the recent list, and a removed place leaves the colour-theme and
+  // 30-day caches too: as app.js's kept() and forgetCaches() (2026-12-14) - keep the three pages in step.
+  function kept(p) { return !!p && state.places.some(function (x) { return samePlace(x, p); }); }
+  function forgetCaches(p) {
+    try {
+      var s = JSON.parse(localStorage.getItem('cw-sky-v1') || 'null');
+      if (s && samePlace(s, p)) localStorage.removeItem('cw-sky-v1');
+      var n = JSON.parse(localStorage.getItem('cw-30-norm-v1') || '[]');
+      if (Array.isArray(n) && n.some(function (x) { return x && samePlace(x, p); })) {
+        localStorage.setItem('cw-30-norm-v1', JSON.stringify(n.filter(function (x) { return x && !samePlace(x, p); })));
+      }
+    } catch (e) { /* private mode etc. */ }
   }
   function renderTabs() {
     var nav = $('#tabs');
@@ -433,9 +448,11 @@
     // a shared link wins
     var at = (param(q, 'at') || '').split(',');
     if (at.length === 2 && isFinite(+at[0]) && isFinite(+at[1]) && Math.abs(+at[0]) <= 90 && Math.abs(+at[1]) <= 180) {
-      // like the forecast page, a shared link joins the recent places
-      state.place = rememberPlace({ name: param(q, 'n') || (+at[0]).toFixed(2) + ', ' + (+at[1]).toFixed(2), where: param(q, 'w') || '', lat: +at[0], lon: +at[1] });
-      writeMain();
+      // like the forecast page, a shared link joins the recent places; tmp=1 (the forecast page's "show, don't
+      // remember" place, such as its first visit's starting place, passed on by its link) does not
+      var linked = { name: param(q, 'n') || (+at[0]).toFixed(2) + ', ' + (+at[1]).toFixed(2), where: param(q, 'w') || '', lat: +at[0], lon: +at[1] };
+      if (q.get('tmp') === '1') { linked.temp = true; linked.linked = true; state.place = linked; }
+      else { state.place = rememberPlace(linked); writeMain(); }
     }
     if (LEADS.indexOf(+q.get('lead')) >= 0) state.lead = +q.get('lead');
     if (PERIODS.indexOf(+q.get('days')) >= 0) state.period = +q.get('days');
@@ -445,16 +462,18 @@
   function save() {
     try { localStorage.setItem(OWN_KEY, JSON.stringify({ lead: state.lead, period: state.period, by: state.by })); } catch (e) { /* private mode */ }
     if (!state.place) return;
-    var q = new URLSearchParams();
-    q.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
-    if (state.place.name) q.set('n', state.place.name);
-    if (state.place.where) q.set('w', state.place.where);
+    var f = new URLSearchParams();   // the place, for the address and the links to the other pages
+    f.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
+    if (state.place.name) f.set('n', state.place.name);
+    if (state.place.where) f.set('w', state.place.where);
+    var q = new URLSearchParams(state.place.gone ? '' : f.toString());   // a removed place stays out of the address
+    if (state.place.linked) q.set('tmp', '1');
     if (state.lead !== 3) q.set('lead', state.lead);
     if (state.period !== 30) q.set('days', state.period);
     if (state.by !== 'temp') q.set('by', state.by);
-    history.replaceState(null, '', location.pathname + '#' + q.toString()); lastHash = location.hash;
-    var f = new URLSearchParams();
-    f.set('at', q.get('at')); if (state.place.name) f.set('n', state.place.name); if (state.place.where) f.set('w', state.place.where);
+    var s = q.toString();
+    history.replaceState(null, '', location.pathname + (s ? '#' + s : '')); lastHash = location.hash;
+    if (state.place.temp) f.set('tmp', '1');   // the other pages show it without remembering it
     $('#toForecast').href = '/#' + f.toString();
     $('#toThirty').href = '/30-day-forecast/#' + f.toString();
   }
@@ -509,6 +528,7 @@
       if (day == null) day = j.current.is_day;
       var s = { sky: skyClass(best == null ? null : +best), night: day === 0 };
       setSky(s);
+      if (!kept(p)) return;   // a temporary place leaves no coordinates behind
       try { localStorage.setItem(SKY_KEY, JSON.stringify({ lat: p.lat, lon: p.lon, sky: s.sky, night: s.night, t: Date.now() })); } catch (e) { /* private mode */ }
     }).catch(function () { /* keep the guess */ });
   }
@@ -659,7 +679,7 @@
     setStatus('Asking the browser for your location…');
     navigator.geolocation.getCurrentPosition(function (pos) {
       btn.disabled = false;
-      var lat = +pos.coords.latitude.toFixed(4), lon = +pos.coords.longitude.toFixed(4);
+      var lat = +pos.coords.latitude.toFixed(2), lon = +pos.coords.longitude.toFixed(2);   // about 1 km, as app.js's findMe
       var place = setPlace({ name: 'Your location', where: '', lat: lat, lon: lon });
       var u = new URL('https://photon.komoot.io/reverse');
       u.searchParams.set('lat', lat); u.searchParams.set('lon', lon); u.searchParams.set('lang', 'en');

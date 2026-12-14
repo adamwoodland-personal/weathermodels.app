@@ -20,7 +20,8 @@
  * days, kept between half and double.
  *
  * Shared with the other pages (copies - keep in step): the recent places in cw-v3 (accuracy.js's
- * rules, which follow app.js), the sky colour check (skyClass), getJson's deadlines, place search.
+ * rules, which follow app.js), the sky colour check (skyClass), getJson's deadlines, place search, and which places
+ * may leave coordinates in storage (kept, forgetCaches).
  */
 (function () {
   'use strict';
@@ -125,6 +126,7 @@
     return hit ? hit.n : { from: NORM_FROM, to: NORM_TO, half: HALF, d: {} };
   }
   function storeNormals(p, n) {
+    if (!kept(p)) return;   // a temporary place's usual weather stays in memory only (2026-12-14)
     try {
       var c = readNormCache().filter(function (x) { return x && !samePlace(x, p); });
       c.unshift({ lat: p.lat, lon: p.lon, n: n });
@@ -501,12 +503,28 @@
     var gone = state.places[i];
     if (!gone) return;
     state.places.splice(i, 1);
+    forgetCaches(gone);
     if (gone === state.place) {
       var next = state.places[i - 1] || state.places[i] || null;
       if (next) { setPlace(next); return; }
-      state.place = { name: gone.name, where: gone.where, lat: gone.lat, lon: gone.lon, temp: true };
+      // keep showing it, unsaved, and out of the address (gone), so a reload does not add it back
+      state.place = { name: gone.name, where: gone.where, lat: gone.lat, lon: gone.lon, temp: true, gone: true };
     }
-    writeMain(); renderPlace();
+    writeMain(); renderPlace(); save();
+    if (current) renderAnswer();   // its "See the next 10 days" link
+  }
+  // Coordinates are stored only for a place in the recent list, and a removed place leaves the colour-theme and
+  // usual-weather caches too: as app.js's kept() and forgetCaches() (2026-12-14) - keep the three pages in step.
+  function kept(p) { return !!p && state.places.some(function (x) { return samePlace(x, p); }); }
+  function forgetCaches(p) {
+    try {
+      var s = JSON.parse(localStorage.getItem(SKY_KEY) || 'null');
+      if (s && samePlace(s, p)) localStorage.removeItem(SKY_KEY);
+      var n = readNormCache();
+      if (n.some(function (x) { return x && samePlace(x, p); })) {
+        localStorage.setItem(NORM_KEY, JSON.stringify(n.filter(function (x) { return x && !samePlace(x, p); })));
+      }
+    } catch (e) { /* private mode etc. */ }
   }
   function renderTabs() {
     var nav = $('#tabs');
@@ -573,19 +591,22 @@
     f.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
     if (state.place.name) f.set('n', state.place.name);
     if (state.place.where) f.set('w', state.place.where);
-    if (state.place.linked) f.set('tmp', '1');
+    if (state.place.temp) f.set('tmp', '1');   // a tmp=1 place, or a removed one still on show
     return '/#' + f.toString();
   }
   function save() {
     try { localStorage.setItem(OWN_KEY, JSON.stringify({ date: state.date })); } catch (e) { /* private mode */ }
     if (!state.place) return;
     var q = new URLSearchParams();
-    q.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
-    if (state.place.name) q.set('n', state.place.name);
-    if (state.place.where) q.set('w', state.place.where);
+    if (!state.place.gone) {   // a removed place stays out of the address
+      q.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
+      if (state.place.name) q.set('n', state.place.name);
+      if (state.place.where) q.set('w', state.place.where);
+    }
     if (state.place.linked) q.set('tmp', '1');
     if (state.date) q.set('d', state.date);
-    history.replaceState(null, '', location.pathname + '#' + q.toString()); lastHash = location.hash;
+    var s = q.toString();
+    history.replaceState(null, '', location.pathname + (s ? '#' + s : '')); lastHash = location.hash;
   }
 
   /* Colour mode, as on the other pages - skyClass is a copy of app.js's, keep the two in step. */
@@ -635,6 +656,7 @@
       if (day == null) day = j.current.is_day;
       var s = { sky: skyClass(best == null ? null : +best), night: day === 0 };
       setSky(s);
+      if (!kept(p)) return;   // a temporary place leaves no coordinates behind
       try { localStorage.setItem(SKY_KEY, JSON.stringify({ lat: p.lat, lon: p.lon, sky: s.sky, night: s.night, t: Date.now() })); } catch (e) { /* private mode */ }
     }).catch(function () { /* keep the guess */ });
   }
@@ -814,7 +836,7 @@
     setStatus('Asking the browser for your location…');
     navigator.geolocation.getCurrentPosition(function (pos) {
       btn.disabled = false;
-      var lat = +pos.coords.latitude.toFixed(4), lon = +pos.coords.longitude.toFixed(4);
+      var lat = +pos.coords.latitude.toFixed(2), lon = +pos.coords.longitude.toFixed(2);   // about 1 km, as app.js's findMe
       var place = setPlace({ name: 'Your location', where: '', lat: lat, lon: lon });
       var u = new URL('https://photon.komoot.io/reverse');
       u.searchParams.set('lat', lat); u.searchParams.set('lon', lon); u.searchParams.set('lang', 'en');

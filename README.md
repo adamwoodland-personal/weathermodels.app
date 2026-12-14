@@ -77,6 +77,11 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   into the URL after a `#` (`#at=lat,lon&n=…&cols=…&off=…&units=…&step=…&avg=…`), which the browser never
   sends to the server, so places stay out of its logs (older `?at=` links still open). A link reproduces a view
   exactly, including which models were switched off. `tmp=1` shows a place without remembering it.
+- A first visit starts at the main city of the browser's time zone, from a table in `app.js` built from the tz
+  database's `zone.tab`, so no server is asked to choose it. It is shown as a `tmp=1` place, so it joins the
+  recent places only if the visitor picks it. Coordinates are kept in `localStorage` only for places in the
+  recent list: a temporary place leaves no trace, and removing a place also clears it from the address and
+  from the sky-colour and usual-weather caches. "Find me" rounds the position to 0.01° (about 1 km).
 - Times are Open-Meteo's: every hour at one fixed UTC offset, the place's offset now, for the whole
   forecast. After a clock change inside the forecast the hours (and day edges) are an hour off local
   time; the place line says so when that happens, and the About section explains it.
@@ -89,13 +94,15 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   precipitation probability comes from ECMWF IFS, GFS, ICON, UKMO and GEM only; gusts are not
   published by ECMWF AIFS or JMA; UV index is GFS only; sunshine is not published by JMA.
 - Place search: [Photon](https://photon.komoot.io/) by komoot, data © OpenStreetMap contributors.
+- Starting places: the [tz database](https://www.iana.org/time-zones)'s `zone.tab` (public domain).
 - Code: MIT, see `LICENSE`.
 
 ## Privacy
 
-Two things leave your browser, both over HTTPS: the coordinates of the chosen place go to
+Two things leave your browser, both over HTTPS: the coordinates of the place on show go to
 Open-Meteo (forecast, hourly, previous-runs and ensemble requests), and your search text, or your position
-if you press "Find me", goes to Photon for the place lookup. Nothing else is sent anywhere. There
+rounded to about 1 km if you press "Find me", goes to Photon for the place lookup. The first visit's starting
+place is worked out from your time zone inside the page. Nothing else is sent anywhere. There
 are no cookies, no accounts and no analytics; settings live in `localStorage` only.
 
 ## Development
