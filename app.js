@@ -252,8 +252,11 @@
     data: null,           // see normaliseDaily(); hours + prev attached later
     hourlyReady: false,
     prevReady: false,     // no earlier-run request in flight
-    prevVars: {},         // hourly variable -> true once its earlier runs are fetched (or failed) for this place
+    prevVars: {},         // hourly variable -> true once its earlier runs are fetched for this place
     prevPending: {},      // hourly variable -> true while its request is in flight
+    prevFailed: {},       // hourly variable -> the error, while its earlier runs have failed to arrive (asked for again)
+    prevAgain: 0,         // automatic re-tries of the earlier runs for this place
+    prevDue: false,       // a re-try of the earlier runs came due while the tab was hidden: it runs when the tab is shown
     hourlyError: null,    // sticks until the next refresh, even after the trend request succeeds
     ensState: '',         // the ensemble runs for Rain odds: '' not asked for yet, 'wait' in flight, 'done', 'fail'
     fetchedAt: 0,         // when the daily forecast last arrived (drives the 'updated' note and re-fetching)
@@ -1198,7 +1201,13 @@
   // (2026-10-06: rain "now 2.0" beside a cell showing 1.5).
   function driftText(col, dr) {
     var kind = KINDS[col.kind], imp = imperial();
-    if (!dr) return state.prevReady ? 'No earlier run reaches this day yet.' : '';
+    if (!dr) {
+      var fail = state.prevFailed[col.hourly];
+      if (fail) return 'Trend unavailable: Open-Meteo’s archive of earlier runs ' +
+        (prevRefused(fail) ? 'refused the request (HTTP ' + fail.status + ').' : 'is not answering.') +
+        (state.prevPending[col.hourly] ? ' Asking again…' : prevRetries(fail) ? ' The page will ask again shortly.' : ' Reload the page to try again.');
+      return state.prevReady ? 'No earlier run reaches this day yet.' : '';
+    }
     var what = dr.lag + ' day' + (dr.lag > 1 ? 's' : '') + ' ahead';   // a lead: made that long before the day, not that long ago
     var who = ' (' + state.avg + ' of ' + dr.n + ' models).';
     var amt = fine(kind, Math.abs(dr.delta), imp);
@@ -1781,27 +1790,49 @@
 
   // Fetch the earlier runs for the arrow columns on show that are not fetched (or in flight) yet.
   // Only what is visible is asked for, so the request stays small; switching a column on calls this again.
+  // A failed request is not counted as fetched: those columns' tooltips say the trend did not arrive
+  // (until 2026-12-19 they said "No earlier run reaches this day yet.", as if the archive had nothing,
+  // and only a reload asked again), the page asks again by itself (prevAgainLater), and switching a
+  // column on asks again at once.
   function loadPrev(token) {
     var need = uniq(visibleCols().filter(function (c) { return c.drift; }).map(function (c) { return c.hourly; }))
       .filter(function (v) { return !state.prevVars[v] && !state.prevPending[v]; });
     if (!need.length) { state.prevReady = !Object.keys(state.prevPending).length; return; }
     need.forEach(function (v) { state.prevPending[v] = true; });
     state.prevReady = false;
-    var done = function () {
-      need.forEach(function (v) { delete state.prevPending[v]; state.prevVars[v] = true; });
-      state.prevReady = !Object.keys(state.prevPending).length;
-    };
+    if (need.some(function (v) { return state.prevFailed[v]; })) renderTable();   // a column that failed now says it is asking again
     fetchPrev(state.place, need).then(function (jp) {
       if (token !== state.token) return;
       attachPrev(jp, need);
-      done();
+      need.forEach(function (v) { delete state.prevPending[v]; delete state.prevFailed[v]; state.prevVars[v] = true; });
+      state.prevReady = !Object.keys(state.prevPending).length;
       renderTable();
       loadingStatus();
-    }).catch(function () {
+    }).catch(function (e) {
       if (token !== state.token) return;
-      done();   // no arrows for these columns, but nothing else is lost
+      need.forEach(function (v) { delete state.prevPending[v]; state.prevFailed[v] = e || {}; });
+      state.prevReady = !Object.keys(state.prevPending).length;
+      renderTable();   // no arrows for these columns yet, and their tooltips say why
       loadingStatus();
+      if (prevRetries(e || {})) prevAgainLater(token);
     });
+  }
+
+  // The earlier runs did not arrive. Unless Open-Meteo refused the request (a 400 will not mend; a 429
+  // rate limit waits for a reload), ask again after AGAIN_MS, at most PREV_AGAIN_MAX times per place,
+  // and only while the tab is on show (one that comes due while it is hidden runs when it is shown).
+  var PREV_AGAIN_MAX = 5, prevTimer = null;
+  function prevRefused(e) { return e.status >= 400 && e.status < 500; }
+  function prevRetries(e) { return !prevRefused(e) && state.prevAgain < PREV_AGAIN_MAX; }
+  function prevAgainLater(token) {
+    if (prevTimer) return;   // one re-try covers every column waiting for one
+    prevTimer = setTimeout(function () {
+      prevTimer = null;
+      if (token !== state.token) return;   // a new place, or loaded again, meanwhile
+      if (document.hidden) { state.prevDue = true; return; }
+      state.prevAgain++;
+      loadPrev(token);
+    }, AGAIN_MS);
   }
 
   // The ensemble runs behind Rain odds: asked for once per place, and only while that column is on show
@@ -1855,6 +1886,11 @@
     state.hourlyReady = state.prevReady = false;
     state.prevVars = {};
     state.prevPending = {};
+    state.prevFailed = {};
+    state.prevAgain = 0;
+    state.prevDue = false;
+    clearTimeout(prevTimer);
+    prevTimer = null;
     state.ensState = '';
     state.hourlyError = null;
     renderTable();
@@ -2210,6 +2246,7 @@
       if (document.hidden) return;
       if (state.againDue) { state.again++; refresh(true); }   // a re-try that came due while the tab was hidden
       else maybeRefresh(RETURN_MS);
+      if (state.prevDue && state.data) { state.prevDue = false; state.prevAgain++; loadPrev(state.token); }   // refresh() clears prevDue
     });
     // back online after a load that failed for want of a connection
     window.addEventListener('online', function () { if (state.place && !state.data && $('#status').classList.contains('err')) refresh(); });
