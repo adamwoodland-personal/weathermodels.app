@@ -8,6 +8,9 @@
  *                                           column is switched on)
  *   4. ensemble API                      -> every run of six models' ensembles, for the Rain odds column
  *                                           (only while that column is on show)
+ * "All places today" (state.view 'all', the first tab once there are two places) is the same table with one row
+ * per recent place, today only. There 1, 2 and 4 are one request for the whole list, asking only for the
+ * columns on show, and 3 is one request per place, a few at a time (see loadPrev).
  * Each cell shows min / mean / max across whichever models are switched on (circular mean for wind
  * direction, most-common answer for the weather code). Hover a cell for a tooltip, or tap/click it
  * for the same breakdown in a popover (touch devices have no hover).
@@ -24,6 +27,7 @@
 
   var LS_KEY = 'cw-v3';
   var DAYS = 10;
+  var ALL_DAYS = 2;              // what "All places today" asks for: today, and tomorrow for when midnight passes with the page open
   var API = 'https://api.open-meteo.com/v1/forecast';
   var PREV_API = 'https://previous-runs-api.open-meteo.com/v1/forecast';
   var LAGS = [1, 2, 3];          // days ahead (Open-Meteo's previous_dayN leads), for the drift comparison
@@ -244,31 +248,42 @@
     savedPlace: null,     // the last remembered place, kept when a temporary one is showing
     places: [],           // [{name, where, lat, lon, used}] in the order added
     units: 'metric',      // 'metric' | 'imperial'
+    view: 'days',         // 'days': one place, a row per day | 'all': a row per recent place, today only (saved + in the URL)
     step: 3,              // hours per row when a day is expanded: 3 (default) or 1
     avg: 'mean',          // the middle number: 'mean' | 'median' (saved + in the URL)
     mode: 'colour',       // 'colour' (theme follows the current sky) | 'dark' (saved, not in the URL)
     enabled: {},          // model id -> boolean
     cols: [],             // [{key, on}] in display order
-    data: null,           // see normaliseDaily(); hours + prev attached later
-    hourlyReady: false,
-    prevReady: false,     // no earlier-run request in flight
-    prevVars: {},         // hourly variable -> true once its earlier runs are fetched for this place
-    prevPending: {},      // hourly variable -> true while its request is in flight
-    prevFailed: {},       // hourly variable -> the error, while its earlier runs have failed to arrive (asked for again)
-    prevAgain: 0,         // automatic re-tries of the earlier runs for this place
-    prevDue: false,       // a re-try of the earlier runs came due while the tab was hidden: it runs when the tab is shown
-    hourlyError: null,    // sticks until the next refresh, even after the trend request succeeds
-    ensState: '',         // the ensemble runs for Rain odds: '' not asked for yet, 'wait' in flight, 'done', 'fail'
-    fetchedAt: 0,         // when the daily forecast last arrived (drives the 'updated' note and re-fetching)
-    nowShown: '',         // the hour key the table was last rendered for
     open: {},             // date -> boolean (expanded)
     again: 0,             // automatic re-tries since the forecast last arrived (or was asked for by hand)
-    againDue: false,      // a re-try came due while the tab was hidden: it runs when the tab is shown
-    token: 0              // bumps on every refresh; stale responses are dropped
+    againDue: false       // a re-try came due while the tab was hidden: it runs when the tab is shown
   };
+
+  /* Forecasts belong to places, not to views: `pool` holds every place's data that came lately (see normaliseDaily),
+   * and both a place's ten days and its row in "All places today" are drawn from it, so neither asks Open-Meteo for
+   * what the other has (see openView). An answer is written into its place's data, on show or not.
+   * `cur` is the view on show. */
+  var pool = [];
+  var asking = [];     // daily forecasts on their way: {places, asked, units} (asked: as in the data)
+  var prevJobs = [];   // earlier runs still to be asked for, for the view on show: {d: a place's data, need: variables, opts}
+  var prevOut = [];    // and those in flight, for it or the view before
+  function newView() {
+    return {
+      all: allView(),
+      places: allView() ? state.places.slice() : [state.place],
+      data: null,       // a place's data, or for the list allData() of those that are here
+      failed: false,    // a forecast it needs did not arrive
+      prevAgain: 0,     // automatic re-tries of the earlier runs
+      prevDue: false,   // a re-try of them came due while the tab was hidden: it runs when the tab is shown
+      nowShown: ''      // the hour key the table was last rendered for
+    };
+  }
+  var cur = { places: [], data: null };
 
   var $ = function (sel) { return document.querySelector(sel); };
   function imperial() { return state.units === 'imperial'; }
+  function allView() { return state.view === 'all'; }
+  function placeLabel(p) { return p.name || (p.lat.toFixed(2) + ', ' + p.lon.toFixed(2)); }
   function visibleCols() {
     return state.cols.filter(function (c) { return c.on; }).map(function (c) { return COL[c.key]; });
   }
@@ -307,6 +322,20 @@
     if (!gone) return;
     state.places.splice(i, 1);
     forgetCaches(gone);
+    if (allView()) {   // its row goes; nothing is asked again
+      if (gone === state.place) state.place = state.savedPlace = state.places[i - 1] || state.places[i];
+      if (state.places.length < 2) { setPlace(state.place); return; }
+      cur.places = cur.places.filter(function (p) { return p !== gone; });
+      if (cur.data) cur.data = allData(cur.data.list.filter(function (d) { return d.place !== gone; }));
+      prevJobs = prevJobs.filter(function (job) { return job.d.place !== gone; });
+      closePop();
+      save();
+      renderPlace();
+      renderTable();
+      applyTheme();
+      if (cur.data) loadingStatus();
+      return;
+    }
     if (gone === state.place) {
       var next = state.places[i - 1] || state.places[i] || null;
       if (next) { setPlace(next); return; }   // saves + refreshes
@@ -368,6 +397,7 @@
       if (!state.place) { state.place = rememberPlace(saved.place); }
     }
     state.savedPlace = state.place;
+    state.view = saved.view === 'all' ? 'all' : 'days';
     state.units = saved.units === 'imperial' ? 'imperial' : 'metric';
     state.step = saved.step === 1 ? 1 : 3;
     state.avg = saved.avg === 'median' ? 'median' : 'mean';
@@ -391,7 +421,9 @@
     // a shared link overrides the saved view
     var q = linkParams();
     var at = (param(q, 'at') || '').split(',');
+    if (q.get('view') === 'today') state.view = 'all';   // this browser's own places: the link carries none
     if (at.length === 2 && isFinite(+at[0]) && isFinite(+at[1])) {
+      state.view = 'days';
       var linked = { name: param(q, 'n') || (+at[0]).toFixed(2) + ', ' + (+at[1]).toFixed(2), where: param(q, 'w') || '', lat: +at[0], lon: +at[1] };
       if (q.get('tmp') === '1') { linked.temp = true; state.place = linked; }   // e.g. nearest.land's "Weather here": show, don't remember
       else { state.place = rememberPlace(linked); state.savedPlace = state.place; }
@@ -404,6 +436,8 @@
       var offIds = param(q, 'off').split(',');
       MODELS.forEach(function (m) { state.enabled[m.id] = offIds.indexOf(m.id) < 0; });
     }
+    if (allView() && state.places.length < 2) state.view = 'days';
+    if (allView() && !state.place) state.place = state.savedPlace = state.places[0];
   }
 
   // The view rides in the address after a "#", which the browser never sends to the server, so a place
@@ -417,10 +451,12 @@
   }
   // A "#" address is the same page to the browser, so a link pasted over it (or a change typed into it) does
   // not reload. Reload when the "#" holds a view other than the one this page last wrote; the skip link's
-  // "#main" has no at= and is left alone.
+  // "#main" has neither at= nor view= and is left alone.
   var lastHash = location.hash;
   window.addEventListener('hashchange', function () {
-    if (location.hash !== lastHash && new URLSearchParams(location.hash.slice(1)).has('at')) location.reload();
+    if (location.hash === lastHash) return;
+    var q = new URLSearchParams(location.hash.slice(1));
+    if (q.has('at') || q.has('view')) location.reload();
   });
 
   // A link query value, with up to two extra layers of %-encoding undone. Some apps encode a pasted link again
@@ -439,7 +475,7 @@
     try {
       localStorage.setItem(LS_KEY, JSON.stringify({
         place: state.place && state.place.temp ? state.savedPlace : state.place, places: state.places,
-        units: state.units, step: state.step, avg: state.avg, mode: state.mode,
+        view: state.view, units: state.units, step: state.step, avg: state.avg, mode: state.mode,
         enabled: state.enabled, cols: state.cols
       }));
     } catch (e) { /* private mode etc. — fine */ }
@@ -449,7 +485,8 @@
   function syncUrl() {
     if (!state.place) return;
     var q = new URLSearchParams();
-    if (!state.place.gone) {   // a removed place still on show stays out of the address
+    if (allView()) q.set('view', 'today');   // the places themselves stay in this browser
+    else if (!state.place.gone) {   // a removed place still on show stays out of the address
       q.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
       if (state.place.name) q.set('n', state.place.name);
       if (state.place.where) q.set('w', state.place.where);
@@ -468,12 +505,26 @@
 
   /* ---------------- fetching ---------------- */
 
-  function baseUrl(api, place) {
+  // asked: what a fetch for the list asks for (needVars), null for a place's own ten days with every column.
+  // places: a list. Open-Meteo answers several in one request, each in its own time zone (see spread)
+  function whereUrl(api, places, asked) {
     var u = new URL(api);
-    u.searchParams.set('latitude', place.lat);
-    u.searchParams.set('longitude', place.lon);
+    u.searchParams.set('latitude', places.map(function (p) { return p.lat; }).join(','));
+    u.searchParams.set('longitude', places.map(function (p) { return p.lon; }).join(','));
     u.searchParams.set('timezone', 'auto');
-    u.searchParams.set('forecast_days', String(DAYS));
+    u.searchParams.set('forecast_days', String(asked ? ALL_DAYS : DAYS));
+    return u;
+  }
+
+  // hand each place's data the answer for it: an array when several places were asked for, else the one object
+  function answers(j) { return Array.isArray(j) ? j : [j]; }
+  function spread(j, list, fn) {
+    var a = answers(j);
+    list.forEach(function (d, i) { fn(d, a[i]); });
+  }
+
+  function baseUrl(api, places, asked) {
+    var u = whereUrl(api, places, asked);
     u.searchParams.set('models', MODELS.map(function (m) { return m.id; }).join(','));
     if (imperial()) {
       u.searchParams.set('temperature_unit', 'fahrenheit');
@@ -501,8 +552,10 @@
    * second request for the same address in a queue behind the first while its cache entry is open. */
   var HEDGE_MS = 2500, TRIES = 3, WAVE_MS = 7500, PAUSE_MS = 700, GIVE_UP_MS = 20000;
 
-  function getJson(u, what) {
-    var url = u.toString();
+  // opts.tries: fewer than TRIES at once. opts.hold(): true while a second copy should not be sent.
+  // opts.stop is filled in: it drops the request unanswered.
+  function getJson(u, what, opts) {
+    var url = u.toString(), tries = (opts && opts.tries) || TRIES;
     return new Promise(function (resolve, reject) {
       var ctls = [], wave = 0, started = 0, live = 0, over = false, hedge = null, next = null, limit = null;
       function drop() {
@@ -516,15 +569,17 @@
         drop();
         fn(v);
       }
+      if (opts) opts.stop = function () { end(function () {}); };
       function quiet() { var e = new Error('Open-Meteo is not answering'); e.again = true; return e; }
       function attempt() {
-        if (over || started >= TRIES) return;
+        if (over || started >= tries) return;
+        if (started && opts && opts.hold && opts.hold()) return;
         var mine = wave;
         started++; live++;
         var ctl = window.AbortController ? new AbortController() : null;
         if (ctl) ctls.push(ctl);
         clearTimeout(hedge);
-        if (started < TRIES) hedge = setTimeout(attempt, HEDGE_MS);
+        if (started < tries) hedge = setTimeout(attempt, HEDGE_MS);
         fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) {
           if (!r.ok) { var e = new Error(what + ' answered ' + r.status); e.status = r.status; throw e; }
           return r.json();
@@ -532,7 +587,7 @@
           if (over || mine !== wave) return;   // dropped with its wave
           live--;
           if (e.status >= 400 && e.status < 500) { end(reject, e); return; }
-          if (started < TRIES) { clearTimeout(hedge); hedge = setTimeout(attempt, PAUSE_MS); return; }
+          if (started < tries) { clearTimeout(hedge); hedge = setTimeout(attempt, PAUSE_MS); return; }
           if (!live) { if (e.status) e.again = true; end(reject, e.status ? e : quiet()); }
         });
       }
@@ -549,36 +604,47 @@
     });
   }
 
-  function fetchDaily(place) {
-    var u = baseUrl(API, place);
-    u.searchParams.set('daily', API_DAILY_VARS.join(','));
+  // What "All places today" asks the forecast API for: only the columns on show, plus the sky for the page
+  // background. Open-Meteo counts variables x models x places, about 600 a minute free for one address: every
+  // column for ten places would come close to that in one go, the usual seven take about half with the trend.
+  function needVars() {
+    var cols = visibleCols();
+    return {
+      daily: uniq(['temperature_2m_max', 'weather_code'].concat(cols.map(function (c) { return c.fromHours || c.ens ? null : c.daily; }))),
+      hourly: uniq(['weather_code'].concat(cols.map(function (c) { return c.hourly; }),
+        cols.map(function (c) { return FROM_HOURS[c.daily] && FROM_HOURS[c.daily].from; })))
+    };
+  }
+  function covers(have, need) {
+    return ['daily', 'hourly'].every(function (k) { return need[k].every(function (v) { return have[k].indexOf(v) >= 0; }); });
+  }
+
+  function fetchDaily(places, asked) {
+    var u = baseUrl(API, places, asked);
+    u.searchParams.set('daily', (asked ? asked.daily : API_DAILY_VARS).join(','));
     return getJson(u, 'Open-Meteo');
   }
 
-  function fetchHourly(place) {
-    var u = baseUrl(API, place);
-    u.searchParams.set('hourly', HOURLY_VARS.concat(['is_day']).join(','));
+  function fetchHourly(places, asked) {
+    var u = baseUrl(API, places, asked);
+    u.searchParams.set('hourly', (asked ? asked.hourly : HOURLY_VARS).concat(['is_day']).join(','));
     return getJson(u, 'Open-Meteo hourly');
   }
 
-  function fetchPrev(place, hourlyVars) {
+  function fetchPrev(d, hourlyVars, opts) {
     var vars = [];
     uniq(hourlyVars.concat(RUN_ID_VARS)).forEach(function (v) {   // RUN_ID_VARS: see sameRunFrom
       vars.push(v);
       LAGS.forEach(function (l) { vars.push(v + '_previous_day' + l); });
     });
-    var u = baseUrl(PREV_API, place);
+    var u = baseUrl(PREV_API, [d.place], d.asked);
     u.searchParams.set('hourly', vars.join(','));
-    return getJson(u, 'Previous runs');
+    return getJson(u, 'Previous runs', opts);
   }
 
   // every run of the six ensembles, hourly precipitation in mm (about 15 KB compressed for 10 days)
-  function fetchEns(place) {
-    var u = new URL(ENS_API);
-    u.searchParams.set('latitude', place.lat);
-    u.searchParams.set('longitude', place.lon);
-    u.searchParams.set('timezone', 'auto');
-    u.searchParams.set('forecast_days', String(DAYS));
+  function fetchEns(places, asked) {
+    var u = whereUrl(ENS_API, places, asked);
     u.searchParams.set('hourly', 'precipitation');
     u.searchParams.set('models', Object.keys(ENSEMBLES).map(function (id) { return ENSEMBLES[id].ask; }).join(','));
     return getJson(u, 'Open-Meteo ensembles');
@@ -690,9 +756,13 @@
 
   /* ---------------- normalise ----------------
    * data.days[i] = { date, vals: {dailyVar: {modelId: v}}, api: {dailyVar: {modelId: v}} (FROM_HOURS only),
-   *                  hours: [{time, night, vals: {hourlyVar: {modelId: v}}}], prev: {colKey: {lag: {modelId: dayValue}}} }
+   *                  hours: [{time, night, vals: {hourlyVar: {modelId: v}}}], prev: {colKey: {lag: {modelId: dayValue}}},
+   *                  of: the data it belongs to }
+   * data.asked: null, or for data fetched for the list the variables it has; data.at: when it arrived; data.hourly and
+   * data.ens (the ensemble runs for Rain odds): '' not asked for yet, 'wait' in flight, 'done', 'fail'
+   * data.trend: where its earlier runs stand, by hourly variable: {vars: fetched, pending: asked for, failed: the error}
    */
-  function normaliseDaily(j) {
+  function normaliseDaily(j, place, asked) {
     var d = j.daily;
     var days = d.time.map(function (date) {
       var day = { date: date, vals: {}, api: {}, hours: [], prev: {} };
@@ -710,12 +780,34 @@
     MODELS.forEach(function (m) {
       horizon[m.id] = days.filter(function (day) { return m.id in day.vals.temperature_2m_max; }).length;
     });
-    return { tz: j.timezone, tzAbbr: j.timezone_abbreviation, offset: j.utc_offset_seconds, elevation: j.elevation, days: days, horizon: horizon };
+    var data = { place: place, asked: asked, units: state.units, at: Date.now(), hourly: '', hourlyError: null, ens: '', tz: j.timezone, tzAbbr: j.timezone_abbreviation, offset: j.utc_offset_seconds, elevation: j.elevation,
+      days: days, horizon: horizon, trend: { vars: {}, pending: {}, failed: {} } };
+    days.forEach(function (day) { day.of = data; });
+    return data;
   }
 
-  function attachHourly(j) {
+  // "All places today": `list` holds each place's own data, `days` its today, so the table's rows are places
+  function allData(list) {
+    list = list.slice().sort(function (a, b) { return state.places.indexOf(a.place) - state.places.indexOf(b.place); });   // the tabs' order
+    var horizon = {};
+    MODELS.forEach(function (m) { horizon[m.id] = list.filter(function (d) { return d.horizon[m.id]; }).length; });
+    return { list: list, days: todays(list), horizon: horizon };
+  }
+  function todays(list) {
+    return list.map(function (d) {
+      var today = nowKey(d.tz).slice(0, 10);
+      return d.days.filter(function (day) { return day.date === today; })[0] || d.days[0];
+    });
+  }
+  function dataList() { return !cur.data ? [] : cur.data.list || [cur.data]; }   // the place data behind the view on show
+  function onShow(d) { return dataList().indexOf(d) >= 0; }
+  function arrived(d) { return d.hourly === 'done' || d.hourly === 'fail'; }   // its hours, or word that they will not come
+  function shownSince() { return dataList().reduce(function (t, d) { return Math.min(t, d.at); }, Infinity); }   // the oldest forecast on show
+  function nowStamp() { return dataList().map(function (d) { return nowKey(d.tz); }).join(); }
+
+  function attachHourly(data, j) {
     var h = j.hourly, byDate = {};
-    state.data.days.forEach(function (day) { byDate[day.date] = day; day.hours = []; });
+    data.days.forEach(function (day) { byDate[day.date] = day; day.hours = []; });
     var dayKeys = MODELS.map(function (m) { return 'is_day_' + m.id; }).filter(function (k) { return h[k]; });
     h.time.forEach(function (t, i) {
       var day = byDate[t.slice(0, 10)];
@@ -736,7 +828,7 @@
     });
     // each model's day totals from the same hours the rows show; a model missing any hour of the day
     // gets no total rather than a short one
-    state.data.days.forEach(function (day) {
+    data.days.forEach(function (day) {
       Object.keys(FROM_HOURS).forEach(function (v) {
         var f = FROM_HOURS[v];
         day.vals[v] = {};
@@ -756,8 +848,8 @@
   }
 
   // hourly request failed: show Open-Meteo's own daily totals rather than dashes (there are no hour rows to clash with)
-  function dailyTotalsFallback() {
-    state.data.days.forEach(function (day) {
+  function dailyTotalsFallback(data) {
+    data.days.forEach(function (day) {
       Object.keys(FROM_HOURS).forEach(function (v) { day.vals[v] = day.api[v]; });
     });
   }
@@ -768,7 +860,7 @@
    * window starting 2-5 hours before local midnight (checked at London, 2026-12-09), while ICON's and
    * UKMO's hourly ones agree exactly. A run missing any hour of the day is left out of that day, and a
    * model with fewer than 5 complete runs gets no odds for it. The control run counts as one of the runs. */
-  function attachEns(j) {
+  function attachEns(data, j) {
     var h = j.hourly, at = {}, runs = {};
     h.time.forEach(function (t, i) { at[t] = Object.prototype.hasOwnProperty.call(at, t) ? null : i; });   // repeated: not trusted
     var bySuffix = {};
@@ -777,7 +869,7 @@
       var m = /^precipitation(?:_member\d+)?_(.+)$/.exec(k), id = m && bySuffix[m[1]];
       if (id) (runs[id] = runs[id] || []).push(h[k]);
     });
-    state.data.days.forEach(function (day) {
+    data.days.forEach(function (day) {
       var odds = day.vals.rain_odds = {};
       Object.keys(runs).forEach(function (id) {
         var count = [0, 0, 0], n = 0;
@@ -840,17 +932,17 @@
   // into the latest run (sameRunFrom), so a day from then on, or straddling it, gets no value for
   // that model. A day no lag has two such models for gets no trend (driftFor), and the tooltip says
   // no earlier run reaches it.
-  function attachPrev(j, vars) {
+  function attachPrev(data, j, vars) {
     var h = j.hourly, at = {}, from = {};
     h.time.forEach(function (t, i) { at[t] = Object.prototype.hasOwnProperty.call(at, t) ? null : i; });   // repeated: not trusted
     LAGS.forEach(function (l) {
       from[l] = {};
       MODELS.forEach(function (m) { from[l][m.id] = sameRunFrom(h, m.id, l); });
     });
-    state.data.days.forEach(function (day) { day.prev = day.prev || {}; });
+    data.days.forEach(function (day) { day.prev = day.prev || {}; });
     COLUMNS.filter(function (c) { return c.drift && vars.indexOf(c.hourly) >= 0; }).forEach(function (c) {
       var lags = [0].concat(LAGS);
-      state.data.days.forEach(function (day) {
+      data.days.forEach(function (day) {
         var p = day.prev[c.key] = {};
         lags.forEach(function (l) {
           p[l] = {};
@@ -1068,8 +1160,7 @@
    * 15 Oct sunrise came back as 06:24, the GMT time, not 07:24 BST). So when the clocks change inside the
    * forecast, the hour labels and day edges after it are an hour off local time. Returns the first day
    * whose local offset differs (at its noon), or null. */
-  function clockChange() {
-    var d = state.data;
+  function clockChange(d) {
     if (!d || d.offset == null || !d.tz) return null;
     for (var i = 0; i < d.days.length; i++) {
       var date = d.days[i].date;
@@ -1146,7 +1237,7 @@
       out.zero = s.max === 0 && s.min === 0;
       out.rows = per.slice().sort(function (a, b) { return a.v - b.v; })
         .map(function (p) { return { model: p.model, text: kind.fmt(p.v, imp) + (kind.sign || ' ' + kind.unit(imp)) }; });
-      if (!hourly && col.drift && day) out.drift = driftFor(day, col);
+      if (!hourly && col.drift && day) { out.drift = driftFor(day, col); out.trend = day.of.trend; }
     }
     return out;
   }
@@ -1180,10 +1271,10 @@
     return b.map(function (name, i) { return name + ' ' + pct[i] + '%'; }).join(' · ');
   }
   // why a Rain odds cell is empty
-  function oddsWhy(d) {
+  function oddsWhy(d, ens) {
     if (!d.N) return 'None of the models with an ensemble (ECMWF IFS, AIFS, GFS, ICON, GEM, UKMO) is switched on';
-    if (state.ensState === 'fail') return 'The ensemble forecasts did not load';
-    if (state.ensState !== 'done') return 'Waiting for the ensemble forecasts';
+    if (ens === 'fail') return 'The ensemble forecasts did not load';
+    if (ens !== 'done') return 'Waiting for the ensemble forecasts';
     return 'No ensemble reaches this day';
   }
 
@@ -1199,14 +1290,14 @@
   // (built from the forecast API's own hours since 2026-10-24, see FROM_HOURS) come from a different
   // API. Quoting the hourly-based "now" next to the cell's number read as a contradiction
   // (2026-10-06: rain "now 2.0" beside a cell showing 1.5).
-  function driftText(col, dr) {
+  function driftText(col, dr, trend) {
     var kind = KINDS[col.kind], imp = imperial();
     if (!dr) {
-      var fail = state.prevFailed[col.hourly];
+      var fail = trend.failed[col.hourly];
       if (fail) return 'Trend unavailable: Open-Meteo’s archive of earlier runs ' +
         (prevRefused(fail) ? 'refused the request (HTTP ' + fail.status + ').' : 'is not answering.') +
-        (state.prevPending[col.hourly] ? ' Asking again…' : prevRetries(fail) ? ' The page will ask again shortly.' : ' Reload the page to try again.');
-      return state.prevReady ? 'No earlier run reaches this day yet.' : '';
+        (trend.pending[col.hourly] ? ' Asking again…' : prevRetries(fail) ? ' The page will ask again shortly.' : ' Reload the page to try again.');
+      return trend.vars[col.hourly] ? 'No earlier run reaches this day yet.' : '';
     }
     var what = dr.lag + ' day' + (dr.lag > 1 ? 's' : '') + ' ahead';   // a lead: made that long before the day, not that long ago
     var who = ' (' + state.avg + ' of ' + dr.n + ' models).';
@@ -1224,7 +1315,7 @@
       : [d.n + ' of ' + d.N + ' sources'];
     var lines = head.concat(d.rows.map(function (r) { return r.model.name + ' ' + r.text; }));
     if (d.drift !== undefined) {
-      var t = driftText(col, d.drift);
+      var t = driftText(col, d.drift, d.trend);
       if (t) lines.push('', t);
     }
     return lines.join('\n');
@@ -1238,8 +1329,8 @@
     var kind = d.kind;
     var attrs = (span > 1 ? ' colspan="' + span + '"' : '') + ref;
     if (!d.n) {
-      var waiting = !hourly && !state.hourlyReady && FROM_HOURS[col.daily];   // a day total still to be added up
-      var why = kind.odds ? oddsWhy(d) : waiting ? 'Waiting for the hourly data' : '';
+      var waiting = !hourly && !arrived(day.of) && FROM_HOURS[col.daily];   // a day total still to be added up
+      var why = kind.odds ? oddsWhy(d, day.of.ens) : waiting ? 'Waiting for the hourly data' : '';
       return '<td class="stat none ' + kind.cls + '"' + attrs + (why ? ' title="' + esc(why) + '"' : '') + '>—</td>';
     }
     attrs += ' tabindex="0" role="button" aria-haspopup="dialog"';   // keyboard: Enter/Space opens the popover
@@ -1285,7 +1376,7 @@
     var tr = $('#fcTable thead tr');
     tr.textContent = '';
     var th = document.createElement('th');
-    th.className = 'when'; th.scope = 'col'; th.textContent = 'Day';
+    th.className = 'when'; th.scope = 'col'; th.textContent = allView() ? 'Place' : 'Day';
     tr.appendChild(th);
     visibleCols().forEach(function (c) {
       var kind = KINDS[c.kind];
@@ -1312,32 +1403,66 @@
     });
   }
 
+  // what remembers a row as open: its date, or its place in "All places today"
+  function rowKey(day) { return allView() ? day.of.place.lat + ',' + day.of.place.lon : day.date; }
+
+  function placeRowHead(p, open, date, note) {
+    return '<td class="when"><button class="tog" type="button" aria-expanded="' + open + '" title="' + esc([placeLabel(p), p.where].filter(Boolean).join(', ') + (note || '')) + '">' +
+      '<span class="chev" aria-hidden="true"></span><span class="pl"><span class="nm">' + esc(placeLabel(p)) + '</span>' +
+      (date ? '<span class="dt">' + date + '</span>' : '') + '</span></button></td>';
+  }
+
+  // "All places today", places whose forecast is still to come: the rows are known already, so the table keeps its height
+  function waitingRows(places) {
+    var blanks = visibleCols().map(function () { return '<td class="stat blank"></td>'; }).join('');
+    return places.map(function (p) {
+      return '<tbody class="day" data-k="' + p.lat + ',' + p.lon + '"><tr class="d">' + placeRowHead(p, false) + blanks + '</tr></tbody>';
+    }).join('');
+  }
+
   function renderTable() {
-    var table = $('#fcTable');
+    var table = $('#fcTable'), all = allView();
     Array.prototype.slice.call(table.tBodies).forEach(function (b) { b.remove(); });
-    table.parentNode.classList.toggle('loading', !state.data);   // reserves the height (CLS)
-    if (!state.data) { furtherDay = null; renderFurther(); return; }
+    table.parentNode.classList.toggle('loading', !cur.data && !all);   // reserves the height (CLS)
+    table.classList.toggle('places', all);
+    if (!cur.data) {
+      if (all) table.insertAdjacentHTML('beforeend', waitingRows(state.places));
+      furtherDay = null;
+      renderFurther();
+      return;
+    }
+    // places on different dates just now: phones, which leave the date out, then show it
+    table.classList.toggle('mixed', all && cur.data.days.some(function (day) { return day.date !== cur.data.days[0].date; }));
 
     var cols = visibleCols();
-    var now = nowKey(state.data.tz);
+    var now = all ? '' : nowKey(cur.data.tz);
     var today = now.slice(0, 10);
     var html = '', shown = 0, opened = 0, last = null;
 
-    state.data.days.forEach(function (day, di) {
-      if (!collect(day.vals.temperature_2m_max).length) return;  // beyond every enabled model
+    var items = !all ? cur.data.days : state.places.map(function (p) {
+      return cur.data.days.filter(function (day) { return day.of.place === p; })[0] || p;
+    });
+    items.forEach(function (day) {
+      if (!day.of) { html += waitingRows([day]); return; }   // a place still to come
+      var di = cur.data.days.indexOf(day);
+      if (!all && !collect(day.vals.temperature_2m_max).length) return;  // beyond every enabled model
+      if (all) now = nowKey(day.of.tz);
       var lbl = dayLabel(day.date);
-      var rel = day.date === today ? 'Today' : (di === 1 && state.data.days[0].date === today ? 'Tomorrow' : '');
-      var open = !!state.open[day.date];
+      var rel = day.date === today ? 'Today' : (di === 1 && cur.data.days[0].date === today ? 'Tomorrow' : '');
+      var key = rowKey(day), open = !!state.open[key];
       shown++; if (open) opened++;
       last = day.date;
 
-      var wknd = lbl.dow === 'Sat' || lbl.dow === 'Sun';
-      html += '<tbody class="day' + (open ? ' open' : '') + (wknd ? ' wknd' : '') + '" data-date="' + day.date + '">';
-      html += '<tr class="d">' +
-        '<td class="when"><button class="tog" type="button" aria-expanded="' + open + '">' +
+      var wknd = !all && (lbl.dow === 'Sat' || lbl.dow === 'Sun');
+      var cc = all && clockChange(day.of);
+      html += '<tbody class="day' + (open ? ' open' : '') + (wknd ? ' wknd' : '') + '" data-date="' + day.date + '" data-k="' + key + '">';
+      html += '<tr class="d">' + (all
+        ? placeRowHead(day.of.place, open, lbl.dow + ' ' + lbl.dt, ' · every time ' + day.of.tzAbbr +
+          (cc && cc.date === day.date ? ', the offset before the clocks change today' : ''))
+        : '<td class="when"><button class="tog" type="button" aria-expanded="' + open + '">' +
         '<span class="chev" aria-hidden="true"></span>' +
         (rel ? '<span class="rel">' + rel + '</span> ' : '<span class="dow">' + lbl.dow + '</span> ') +
-        '<span class="dt">' + lbl.dt + '</span></button></td>';
+        '<span class="dt">' + lbl.dt + '</span></button></td>');
       cols.forEach(function (c) {
         html += cell(c, day.vals[c.daily], false, 1, ' data-d="' + di + '" data-c="' + c.key + '"', day);
       });
@@ -1347,7 +1472,7 @@
 
       if (!day.hours.length) {
         html += '<tr class="h note"><td class="when"></td><td colspan="' + cols.length + '">' +
-          (state.hourlyReady ? 'No hourly data for this day.' : 'Loading hourly detail…') + '</td></tr></tbody>';
+          (arrived(day.of) ? 'No hourly data for this day.' : 'Loading hourly detail…') + '</td></tr></tbody>';
         return;
       }
       var blocks = blocksFor(day);
@@ -1374,7 +1499,7 @@
     btn.textContent = shown && opened === shown ? 'Collapse all' : 'Expand all';
     btn.disabled = !shown;
     fitTable();
-    furtherDay = last;
+    furtherDay = all ? null : last;
     renderFurther();
   }
 
@@ -1420,7 +1545,7 @@
   function fitTable() {
     var table = $('#fcTable'), wrap = table.parentNode;
     wrap.classList.remove('tight', 'scroll');
-    if (!state.data) return;
+    if (!cur.data) return;
     var over = function () { return table.getBoundingClientRect().width > wrap.clientWidth + 0.5; };
     if (!over()) return;
     wrap.classList.add('tight');
@@ -1466,7 +1591,7 @@
 
   function popForCell(td) {
     var col = COL[td.dataset.c];
-    var day = state.data.days[+td.dataset.d];
+    var day = cur.data.days[+td.dataset.d];
     var hourly = 'h' in td.dataset, values, when;
     if (hourly) {
       var b = (day.blocks || blocksFor(day))[+td.dataset.h];
@@ -1477,6 +1602,7 @@
       values = day.vals[col.daily];
       when = dayLabel(day.date).dow + ' ' + dayLabel(day.date).dt;
     }
+    if (allView()) when = placeLabel(day.of.place) + ', ' + when;
     var d = describe(col, values, hourly, day);
     openPop(td, function (box) {
       var kind = d.kind;
@@ -1509,7 +1635,7 @@
           ' ARPEGE, JMA and CMA have no ensemble, so they are not counted here.'));
       }
       if (d.drift !== undefined) {
-        var t = driftText(col, d.drift);
+        var t = driftText(col, d.drift, d.trend);
         if (t) box.appendChild(el('p', 'trend', t));
       }
     });
@@ -1547,9 +1673,10 @@
       label.title = m.full;
       label.appendChild(el('span', 'name', m.name));
       label.appendChild(el('span', 'org', m.org));
-      if (state.data) {
-        var days = state.data.horizon[m.id];
-        label.appendChild(days ? el('span', 'days', days + 'd') : el('span', 'off', 'no data'));
+      if (cur.data) {
+        var days = cur.data.horizon[m.id];
+        if (!days) label.appendChild(el('span', 'off', 'no data'));
+        else if (!allView()) label.appendChild(el('span', 'days', days + 'd'));
       }
       li.appendChild(label);
       ul.appendChild(li);
@@ -1638,12 +1765,16 @@
     return '';
   }
 
+  // in "All places today", the sky at the last place that was open on its own
+  function skyData() { return dataList().filter(function (d) { return !cur.all || d.place === state.place; })[0]; }
+
   function currentSky() {
-    if (!state.data) return null;
-    var now = nowKey(state.data.tz), today = now.slice(0, 10);
+    var data = skyData();
+    if (!data) return null;
+    var now = nowKey(data.tz), today = now.slice(0, 10);
     var day = null, hour = null;
-    state.data.days.forEach(function (d) { if (d.date === today) day = d; });
-    if (!day) day = state.data.days[0];
+    data.days.forEach(function (d) { if (d.date === today) day = d; });
+    if (!day) day = data.days[0];
     if (!day) return null;
     day.hours.forEach(function (h) { if (h.time.slice(0, 13) === now) hour = h; });
     var per = collect(hour ? hour.vals.weather_code : day.vals.weather_code);
@@ -1679,7 +1810,7 @@
       root.removeAttribute('data-mode');
       // wait for the hourly data (the current hour's sky) rather than flicking through today's
       // daily code first; if the hourly request fails, hourlyReady is set and the daily code is used
-      var s = state.hourlyReady ? currentSky() : null, real = !!s;
+      var from = skyData(), s = from && arrived(from) ? currentSky() : null, real = !!s;
       if (!s) s = guessSky();   // still loading: a likely look, not the bright default (no night-time flash)
       if (s && s.sky) root.setAttribute('data-sky', s.sky); else root.removeAttribute('data-sky');
       if (s && s.night) root.setAttribute('data-night', '1'); else root.removeAttribute('data-night');
@@ -1701,17 +1832,29 @@
 
   function renderTabs() {
     var nav = $('#tabs');
+    if (tabDrag && tabDrag.on) return;   // drawn again when it is dropped
     nav.textContent = '';
     // Only once there are two places to switch between: a single tab only repeated the heading, and on a
     // first visit it appeared a second after load and pushed the page down 38 px (layout shift 0.59 of 0.73).
     nav.hidden = state.places.length < 2;
+    var every = el('div', 'tab all' + (allView() ? ' on' : ''));
+    var today = el('button', 'go', 'All');
+    today.type = 'button';
+    today.dataset.all = '1';
+    today.title = 'All your places: today’s forecast for each, one row per place';
+    today.setAttribute('aria-label', 'All places today');
+    if (allView()) today.setAttribute('aria-current', 'true');
+    every.appendChild(today);
+    nav.appendChild(every);
     state.places.forEach(function (p, i) {
-      var tab = el('div', 'tab' + (p === state.place ? ' on' : ''));
-      var go = el('button', 'go', p.name || (p.lat.toFixed(2) + ', ' + p.lon.toFixed(2)));
+      var on = !allView() && p === state.place;
+      var tab = el('div', 'tab' + (on ? ' on' : ''));
+      var go = el('button', 'go', placeLabel(p));
       go.type = 'button';
       go.dataset.i = i;
-      go.title = p.where ? p.where : '';
-      if (p === state.place) go.setAttribute('aria-current', 'true');
+      go.title = (p.where ? p.where + '\n' : '') + 'Drag to change the order (or Shift with the left and right arrow keys)';
+      go.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
+      if (on) go.setAttribute('aria-current', 'true');
       var x = el('button', 'x', '×');
       x.type = 'button';
       x.dataset.x = i;
@@ -1724,23 +1867,30 @@
 
   function renderPlace() {
     renderTabs();
-    $('#placeName').textContent = state.place.name;
-    var bits = [], full = [];
-    if (state.place.where) bits.push(state.place.where);
-    full.push(state.place.lat.toFixed(4) + ', ' + state.place.lon.toFixed(4));
-    if (state.data) {
-      var cc = clockChange(), dl = cc && dayLabel(cc.date);
-      bits.push(state.data.tzAbbr);
-      if (cc) bits.push('times stay ' + state.data.tzAbbr + ' after the clocks change ' + dl.dow + ' ' + dl.dt);
-      full.push(state.data.tz + ', every time at ' + (state.data.offset != null ? utcText(state.data.offset) : state.data.tzAbbr) +
+    var all = allView(), bits = [], full = [];
+    document.querySelectorAll('.sub .per').forEach(function (e) { e.textContent = all ? 'place' : 'day'; });
+    $('#placeName').textContent = all ? 'Your places today' : state.place.name;
+    if (all) {
+      bits.push(state.places.length + ' places');
+      if (cur.data) bits.push(uniq(cur.data.days.map(function (day) { var l = dayLabel(day.date); return l.dow + ' ' + l.dt; })).join(' / '));
+      full.push('Each row is that place’s own day, midnight to midnight, in its own time');
+    } else {
+      if (state.place.where) bits.push(state.place.where);
+      full.push(state.place.lat.toFixed(4) + ', ' + state.place.lon.toFixed(4));
+    }
+    if (cur.data && !all) {
+      var cc = clockChange(cur.data), dl = cc && dayLabel(cc.date);
+      bits.push(cur.data.tzAbbr);
+      if (cc) bits.push('times stay ' + cur.data.tzAbbr + ' after the clocks change ' + dl.dow + ' ' + dl.dt);
+      full.push(cur.data.tz + ', every time at ' + (cur.data.offset != null ? utcText(cur.data.offset) : cur.data.tzAbbr) +
         ', the offset in force now (Open-Meteo keeps one offset for the whole forecast, so after a clock change the times are an hour off the local clock' +
         (cc ? ': from ' + dl.dow + ' ' + dl.dt + ' local time is ' + (cc.hours > 0 ? 'ahead of' : 'behind') + ' them by ' + Math.abs(cc.hours) + ' h' : '') + ')');
-      if (state.data.elevation != null) bits.push(Math.round(state.data.elevation) + ' m');
+      if (cur.data.elevation != null) bits.push(Math.round(cur.data.elevation) + ' m');
     }
-    if (state.fetchedAt) {
-      var t = new Date(state.fetchedAt);
+    if (cur.data) {
+      var t = new Date(shownSince());
       bits.push('updated ' + t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      full.push('forecast fetched ' + t.toLocaleString() + '; it re-fetches after an hour while open, or on return to the tab after 30 minutes');
+      full.push('forecast fetched ' + t.toLocaleString() + '; it re-fetches after an hour while open, or on return to the tab after 30 minutes. Going back to ' + (all ? 'this list within 30' : 'a place within 5') + ' minutes shows it from memory' + (all ? '; the time is that of the oldest row' : ''));
     }
     var meta = $('#placeMeta');
     meta.textContent = bits.join(' · ');
@@ -1764,10 +1914,14 @@
 
   // after a few seconds of waiting, say so (Open-Meteo occasionally takes 10 s+)
   var SLOW_MS = 4000;
-  function armSlowNote(token) {
+  function armSlowNote() {
+    var L = cur;
     setTimeout(function () {
-      if (token !== state.token) return;
-      if (state.data && state.hourlyReady && state.prevReady && state.ensState !== 'wait') return;
+      if (L !== cur || L.failed) return;
+      var list = dataList();
+      if (list.length === L.places.length && list.every(function (d) {
+        return arrived(d) && (L.all || (settled(d) && d.ens !== 'wait'));   // the list's trend comes in place by place, and the status line counts them
+      })) return;
       var el = $('#status');
       if (el.textContent && !el.classList.contains('err') && el.textContent.indexOf('longer than usual') < 0) {
         el.textContent += ' This is taking longer than usual, please wait.';
@@ -1776,13 +1930,14 @@
   }
 
   function loadingStatus() {
-    if (!state.data) return;
-    var waiting = [];
-    if (!state.hourlyReady) waiting.push('hourly detail');
-    if (!state.prevReady) waiting.push('trend');
-    if (state.ensState === 'wait') waiting.push('rain odds');
+    if (!cur.data || cur.failed) return;   // loadFailed's message stays
+    var waiting = [], list = dataList(), to = cur.places.length - list.length, bad = list.filter(function (d) { return d.hourlyError; })[0];
+    if (to) waiting.push('the forecast for ' + to + ' place' + (to > 1 ? 's' : ''));
+    if (!list.every(arrived)) waiting.push('hourly detail');
+    if (!list.every(settled)) waiting.push(cur.all ? 'trend (' + list.filter(settled).length + ' of ' + list.length + ' places)' : 'trend');
+    if (list.some(function (d) { return d.ens === 'wait'; })) waiting.push('rain odds');
     if (waiting.length) setStatus('Loading ' + waiting.slice(0, -1).join(', ') + (waiting.length > 1 ? ' and ' : '') + waiting[waiting.length - 1] + '…');
-    else if (state.hourlyError) setStatus(state.hourlyError, true);
+    else if (bad) setStatus(bad.hourlyError, true);
     else setStatus('');
   }
 
@@ -1794,27 +1949,66 @@
   // (until 2026-12-19 they said "No earlier run reaches this day yet.", as if the archive had nothing,
   // and only a reload asked again), the page asks again by itself (prevAgainLater), and switching a
   // column on asks again at once.
-  function loadPrev(token) {
-    var need = uniq(visibleCols().filter(function (c) { return c.drift; }).map(function (c) { return c.hourly; }))
-      .filter(function (v) { return !state.prevVars[v] && !state.prevPending[v]; });
-    if (!need.length) { state.prevReady = !Object.keys(state.prevPending).length; return; }
-    need.forEach(function (v) { state.prevPending[v] = true; });
-    state.prevReady = false;
-    if (need.some(function (v) { return state.prevFailed[v]; })) renderTable();   // a column that failed now says it is asking again
-    fetchPrev(state.place, need).then(function (jp) {
-      if (token !== state.token) return;
-      attachPrev(jp, need);
-      need.forEach(function (v) { delete state.prevPending[v]; delete state.prevFailed[v]; state.prevVars[v] = true; });
-      state.prevReady = !Object.keys(state.prevPending).length;
-      renderTable();
-      loadingStatus();
+  //
+  // "All places today" asks place by place, PREV_AT_ONCE at a time and each only once at a time (no second copy
+  // after HEDGE_MS): on 2026-12-24 one request for ten places took 19-63 s where a single place took 3-4 s, and
+  // the server refuses more than five open at once from one address (HTTP 429). Each place's arrows show as they come.
+  var PREV_AT_ONCE = 3;
+  function settled(d) { return !Object.keys(d.trend.pending).length; }
+
+  // auto: the page's own re-try, which leaves out what Open-Meteo refused
+  function loadPrev(auto) {
+    var vars = uniq(visibleCols().filter(function (c) { return c.drift; }).map(function (c) { return c.hourly; }));
+    var again = false;
+    dataList().forEach(function (d) {
+      var t = d.trend;
+      var need = vars.filter(function (v) { return !t.vars[v] && !t.pending[v] && !(auto && t.failed[v] && prevRefused(t.failed[v])); });
+      if (!need.length) return;
+      need.forEach(function (v) { t.pending[v] = true; if (t.failed[v]) again = true; });
+      prevJobs.push({ d: d, need: need, opts: null });
+    });
+    if (again) renderTable();   // a column that failed now says it is asking again
+    nextPrev();
+  }
+  // a place opened on its own may go one over, so as not to wait for the last of the list's
+  function nextPrev() {
+    while (prevJobs.length && prevOut.length < PREV_AT_ONCE + (cur.all ? 0 : 1)) askPrev(prevJobs.shift());
+  }
+  function askPrev(job) {
+    var d = job.d, t = d.trend, need = job.need;
+    function done() {
+      prevOut = prevOut.filter(function (x) { return x !== job; });
+      if (onShow(d)) {
+        renderTable();   // after a failure: no arrows for these columns yet, and their tooltips say why
+        loadingStatus();
+      }
+      nextPrev();
+    }
+    prevOut.push(job);
+    job.opts = { tries: cur.all ? 1 : TRIES, hold: function () { return prevOut.length > 1 || !onShow(d); } };
+    fetchPrev(d, need, job.opts).then(function (jp) {
+      if (d.units === state.units) attachPrev(d, jp, need);
+      need.forEach(function (v) { delete t.pending[v]; delete t.failed[v]; t.vars[v] = true; });
+      done();
     }).catch(function (e) {
-      if (token !== state.token) return;
-      need.forEach(function (v) { delete state.prevPending[v]; state.prevFailed[v] = e || {}; });
-      state.prevReady = !Object.keys(state.prevPending).length;
-      renderTable();   // no arrows for these columns yet, and their tooltips say why
-      loadingStatus();
-      if (prevRetries(e || {})) prevAgainLater(token);
+      need.forEach(function (v) { delete t.pending[v]; t.failed[v] = e || {}; });
+      done();
+      if (onShow(d) && prevRetries(e || {})) prevAgainLater();
+    });
+  }
+  // the view changed: forget what was waiting, and drop what is in flight unless it is for this view or the last one.
+  // loadPrev asks again for whatever a view still lacks
+  function trimPrev(last) {
+    var drop = prevJobs;
+    prevJobs = [];
+    prevOut = prevOut.filter(function (job) {
+      if (onShow(job.d) || last.indexOf(job.d) >= 0) return true;
+      drop.push(job);
+      return false;
+    });
+    drop.forEach(function (job) {
+      if (job.opts && job.opts.stop) job.opts.stop();
+      job.need.forEach(function (v) { delete job.d.trend.pending[v]; });
     });
   }
 
@@ -1823,34 +2017,66 @@
   // and only while the tab is on show (one that comes due while it is hidden runs when it is shown).
   var PREV_AGAIN_MAX = 5, prevTimer = null;
   function prevRefused(e) { return e.status >= 400 && e.status < 500; }
-  function prevRetries(e) { return !prevRefused(e) && state.prevAgain < PREV_AGAIN_MAX; }
-  function prevAgainLater(token) {
+  function prevRetries(e) { return !prevRefused(e) && cur.prevAgain < PREV_AGAIN_MAX; }
+  function prevAgainLater() {
     if (prevTimer) return;   // one re-try covers every column waiting for one
+    var L = cur;
     prevTimer = setTimeout(function () {
       prevTimer = null;
-      if (token !== state.token) return;   // a new place, or loaded again, meanwhile
-      if (document.hidden) { state.prevDue = true; return; }
-      state.prevAgain++;
-      loadPrev(token);
+      if (L !== cur) return;   // another view, or loaded again, meanwhile
+      if (document.hidden) { cur.prevDue = true; return; }
+      cur.prevAgain++;
+      loadPrev(true);
     }, AGAIN_MS);
   }
 
   // The ensemble runs behind Rain odds: asked for once per place, and only while that column is on show
   // (about 15 KB compressed). If they fail, the column says so in its cells' titles; nothing else waits on them.
-  function loadEns(token) {
-    if (state.ensState || !visibleCols().some(function (c) { return c.ens; })) return;
-    state.ensState = 'wait';
-    fetchEns(state.place).then(function (je) {
-      if (token !== state.token) return;
-      attachEns(je);
-      state.ensState = 'done';
-      renderTable();
-      loadingStatus();
-    }).catch(function () {
-      if (token !== state.token) return;
-      state.ensState = 'fail';
-      renderTable();
-      loadingStatus();
+  function loadEns() {
+    if (!visibleCols().some(function (c) { return c.ens; })) return;
+    groups(dataList().filter(function (d) { return !d.ens; })).forEach(function (list) {
+      list.forEach(function (d) { d.ens = 'wait'; });
+      fetchEns(list.map(function (d) { return d.place; }), list[0].asked).then(function (je) {
+        spread(je, list, attachEns);
+        list.forEach(function (d) { d.ens = 'done'; });
+      }).catch(function () {
+        list.forEach(function (d) { d.ens = 'fail'; });
+      }).then(function () {
+        if (!list.some(onShow)) return;
+        renderTable();
+        loadingStatus();
+      });
+    });
+  }
+
+  // place data that can be asked for in one request: ten days with every column, or one of the list's own fetches
+  function groups(list) {
+    var out = [];
+    list.forEach(function (d) {
+      var g = out.filter(function (x) { return x[0].asked === d.asked; })[0];
+      if (g) g.push(d); else out.push([d]);
+    });
+    return out;
+  }
+
+  function loadHourly() {
+    groups(dataList().filter(function (d) { return !d.hourly; })).forEach(function (list) {
+      list.forEach(function (d) { d.hourly = 'wait'; });
+      fetchHourly(list.map(function (d) { return d.place; }), list[0].asked).then(function (jh) {
+        if (list[0].units === state.units) spread(jh, list, attachHourly);
+        list.forEach(function (d) { d.hourly = 'done'; });
+      }).catch(function (e) {
+        list.forEach(function (d) {
+          d.hourly = 'fail';
+          d.hourlyError = 'Hourly detail unavailable: ' + e.message;
+          dailyTotalsFallback(d);
+        });
+      }).then(function () {
+        if (!list.some(onShow)) return;
+        renderTable();
+        applyTheme();   // the current hour's sky and real day/night; today's daily sky if the hours failed
+        loadingStatus();
+      });
     });
   }
 
@@ -1858,99 +2084,161 @@
   // rather than refusing the request, the page asks again by itself every AGAIN_MS while the tab is
   // on show, AGAIN_MAX times at most; the button asks at once.
   var AGAIN_MS = 30000, AGAIN_MAX = 10;
-  function loadFailed(token, e) {
+  function loadFailed(e) {
+    var L = cur;
+    L.failed = true;
     var auto = !!e.again && navigator.onLine !== false && state.again < AGAIN_MAX;
     var why = navigator.onLine === false ? 'this device is offline.'
       : e.again && !e.status ? 'Open-Meteo, which supplies it, is not answering.' : e.message + '.';
     setStatus('Could not load the forecast: ' + why + (auto ? ' Trying again every ' + AGAIN_MS / 1000 + ' seconds.' : ''), true, function () { refresh(); });
     if (!auto) return;
     setTimeout(function () {
-      if (token !== state.token) return;   // a new place, or loaded by hand, meanwhile
+      if (L !== cur) return;   // another place, or loaded by hand, meanwhile
       if (document.hidden) { state.againDue = true; return; }
       state.again++;
-      refresh(true);
+      openView(true);
     }, AGAIN_MS);
   }
 
-  // auto: one of loadFailed()'s own re-tries, which count towards AGAIN_MAX
-  function refresh(auto) {
-    var token = ++state.token;
-    var place = state.place;
+  /* What is shown from memory (2026-12-24). A place opened again within KEEP_MS of its forecast arriving asks nothing
+   * of Open-Meteo. The list takes each place's newest data up to KEEP_ALL_MS old, whichever view fetched it, and asks
+   * only for the places it has none for. (The other way round does not work: the list's own fetches have two days and
+   * the columns on show, not ten days and every column.) Most flicks are quicker than a full load (the trend takes
+   * 3-4 s), so requests in flight when a view is left still fill their places' data; no new ones start for it, and
+   * what is missing is asked for when it is opened again. The exception is the earlier runs, whose server refuses more
+   * than five open at once: only those of the view on show and the one before go on. Memory only: a reload starts afresh. */
+  var KEEP_MS = 5 * 60 * 1000, KEEP_ALL_MS = 30 * 60 * 1000;
+
+  // can data (or a forecast on its way) that asked for `asked` serve the view on show?
+  function serves(x) { return x.units === state.units && (!x.asked || (cur.all && covers(x.asked, needVars()))); }
+  function fromMemory(p) {
+    return pool.filter(function (d) { return d.place === p && serves(d) && Date.now() - d.at <= (cur.all ? KEEP_ALL_MS : KEEP_MS); })
+      .sort(function (a, b) { return b.at - a.at; })[0];
+  }
+
+  // Show the place or the list that is chosen: what is in memory at once, the rest fetched. Also the way to fetch a
+  // view afresh, as what is too old does not count. auto: one of loadFailed()'s own re-tries, which count towards AGAIN_MAX
+  function openView(auto) {
+    var last = dataList();
+    cur = newView();
     if (!auto) state.again = 0;
     state.againDue = false;
-    closePop();
-    setStatus('Fetching ' + MODELS.length + ' models…');
-    armSlowNote(token);
-    renderPlace();
-    state.data = null;
-    state.hourlyReady = state.prevReady = false;
-    state.prevVars = {};
-    state.prevPending = {};
-    state.prevFailed = {};
-    state.prevAgain = 0;
-    state.prevDue = false;
     clearTimeout(prevTimer);
     prevTimer = null;
-    state.ensState = '';
-    state.hourlyError = null;
-    renderTable();
-    applyTheme();   // back to the neutral look while the new place loads
-
-    fetchDaily(place).then(function (j) {
-      if (token !== state.token) return;
-      state.data = normaliseDaily(j);
-      state.fetchedAt = Date.now();
-      state.again = 0;
-      state.nowShown = nowKey(state.data.tz);
-      renderPlace();
-      renderSources();
-      renderHead();
-      renderTable();
-      applyTheme();   // today's sky, day/night from the clock
-      loadingStatus();
-      armSlowNote(token);   // the hourly and trend requests can be slow too
-
-      fetchHourly(place).then(function (jh) {
-        if (token !== state.token) return;
-        attachHourly(jh);
-        state.hourlyReady = true;
-        renderTable();
-        applyTheme();   // refine to the current hour's sky and real day/night
-        loadingStatus();
-      }).catch(function (e) {
-        if (token !== state.token) return;
-        state.hourlyReady = true;
-        state.hourlyError = 'Hourly detail unavailable: ' + e.message;
-        dailyTotalsFallback();
-        renderTable();
-        applyTheme();   // fall back to today's daily sky
-        loadingStatus();
-      });
-
-      loadPrev(token);
-      loadEns(token);
-      loadingStatus();
-    }).catch(function (e) {
-      if (token !== state.token) return;
-      loadFailed(token, e);
+    clearTimeout(colTimer);
+    closePop();
+    pool = pool.filter(function (d) {
+      return d.units === state.units && Date.now() - d.at <= KEEP_ALL_MS && (state.places.indexOf(d.place) >= 0 || d.place === state.place);
     });
+    fill();
+    trimPrev(last);
+    dataList().forEach(function (d) {   // what failed last time is asked for again
+      if (d.hourly === 'fail') { d.hourly = ''; d.hourlyError = null; }
+      if (d.ens === 'fail') d.ens = '';
+    });
+    var lacking = fetchLacking();
+    if (cur.data) showData();
+    else {
+      setStatus('Fetching ' + MODELS.length + ' models' + (cur.all ? ' for ' + lacking + ' places' : '') + '…');
+      renderPlace();
+      renderHead();   // its first column says Day or Place
+      renderTable();
+      applyTheme();   // back to the neutral look while the new place loads
+    }
+    armSlowNote();
+  }
+  function refresh() { openView(); }
+
+  // give the view on show the data it lacks, from memory
+  function fill() {
+    var have = dataList();
+    var list = cur.places.map(function (p) { return have.filter(function (d) { return d.place === p; })[0] || fromMemory(p); }).filter(Boolean);
+    cur.data = !list.length ? null : cur.all ? allData(list) : list[0];
+  }
+
+  // ask for the forecasts it still lacks, unless they are on their way already. Returns how many it lacks
+  function fetchLacking() {
+    var have = dataList().map(function (d) { return d.place; });
+    var lacking = cur.places.filter(function (p) { return have.indexOf(p) < 0; });
+    var places = lacking.filter(function (p) { return !asking.some(function (a) { return serves(a) && a.places.indexOf(p) >= 0; }); });
+    if (!places.length) return lacking.length;
+    var ask = { places: places, asked: cur.all ? needVars() : null, units: state.units };
+    asking.push(ask);
+    function over() { asking.splice(asking.indexOf(ask), 1); }
+    function wanted() {   // is the view on show waiting for one of these?
+      var here = dataList().map(function (d) { return d.place; });
+      return serves(ask) && places.some(function (p) { return cur.places.indexOf(p) >= 0 && here.indexOf(p) < 0; });
+    }
+    fetchDaily(places, ask.asked).then(function (j) {
+      if (ask.units !== state.units) return [];
+      var got = answers(j);
+      return places.map(function (p, i) { return normaliseDaily(got[i], p, ask.asked); });
+    }).then(function (list) {
+      over();
+      if (!list.length) return;
+      pool = pool.filter(function (d) { return places.indexOf(d.place) < 0 || (ask.asked && !d.asked); }).concat(list);   // the old ones go; ten days stay beside a newer today
+      if (!wanted()) return;
+      state.again = 0;
+      cur.failed = false;
+      fill();
+      fetchLacking();   // columns switched on meanwhile
+      showData();
+      armSlowNote();   // the hourly and trend requests can be slow too
+    }, function (e) {
+      over();
+      if (wanted()) loadFailed(e);
+    });
+    return lacking.length;
+  }
+
+  // draw what the view on show has, and ask for whatever that still lacks
+  function showData() {
+    cur.nowShown = nowStamp();
+    loadHourly();
+    loadPrev();
+    loadEns();
+    renderPlace();
+    renderSources();
+    renderHead();
+    renderTable();
+    applyTheme();
+    loadingStatus();
   }
 
   // make `p` the active place (adding it to the tabs if new) and load its forecast
   function setPlace(p) {
+    state.view = 'days';
     state.place = rememberPlace(p);
     state.savedPlace = state.place;
     state.open = {};
     save();
-    refresh();
+    openView();
     return state.place;
   }
 
+  // the "All places today" tab
+  function showAll() {
+    if (allView() || state.places.length < 2) return;
+    state.view = 'all';
+    state.open = {};
+    if (state.places.indexOf(state.place) < 0) state.place = state.places.indexOf(state.savedPlace) >= 0 ? state.savedPlace : state.places[0];
+    state.savedPlace = state.place;
+    save();
+    openView();
+  }
+
+  var colTimer = null;
   function applyColumns() {
     save();
     renderColumns();
     renderHead();
-    if (state.data) { loadPrev(state.token); loadEns(state.token); loadingStatus(); }   // a newly shown arrow or Rain odds column needs its runs
+    clearTimeout(colTimer);
+    if (allView() && !dataList().concat(asking).every(serves)) {   // some rows were fetched without it: once the ticking has stopped, ask again for those
+      colTimer = setTimeout(function () { refresh(); }, 1200);
+      renderTable();
+      return;
+    }
+    if (cur.data) { loadPrev(); loadEns(); loadingStatus(); }   // a newly shown arrow or Rain odds column needs its runs
     renderTable();
   }
 
@@ -1963,8 +2251,7 @@
   }
 
   function toggleDay(body, open) {
-    var date = body.dataset.date;
-    state.open[date] = open;
+    state.open[body.dataset.k] = open;
     renderTable();   // hour rows are built lazily, so re-render rather than toggle a class
   }
 
@@ -2022,6 +2309,7 @@
         place.where = r.where;
         save();
         renderPlace();
+        if (allView()) renderTable();   // moved to the list of places meanwhile: its row has the name too
       });
     }, function (err) {
       btn.disabled = false;
@@ -2030,6 +2318,84 @@
                 err.code === 2 ? 'no position available' : 'it timed out';
       setStatus('Could not get your location (' + why + '). Search for a place instead.', true);
     }, { timeout: 15000, maximumAge: 600000 });
+  }
+
+  /* ---------------- drag-to-reorder (places) ----------------
+   * The tabs' order is the order of the rows in "All places today" and of the places on the other pages. Pointer
+   * events, not HTML drag and drop, which touch screens do not have: a mouse drags once it has moved DRAG_PX, a
+   * finger after holding still for HOLD_MS (moving sooner scrolls the page as usual). "All" stays first. */
+  var DRAG_PX = 5, HOLD_MS = 350;
+  var tabDrag = null;   // {tab, id, x, y, on: really dragging, hold: timer, places: the list the tabs were drawn from}
+
+  function orderPlaces(places) {
+    state.places = places;
+    closePop();
+    save();
+    renderTabs();
+    if (!allView()) return;
+    if (cur.data) cur.data = allData(cur.data.list);   // the same forecasts in the new order
+    renderTable();
+  }
+
+  function wireTabDrag(nav) {
+    var dropped = false;
+    function begin() {
+      tabDrag.on = true;
+      tabDrag.tab.classList.add('dragging');
+      nav.classList.add('sorting');
+    }
+    function finish(keep) {
+      var d = tabDrag;
+      if (!d) return;
+      clearTimeout(d.hold);
+      tabDrag = null;
+      if (!d.on) return;
+      nav.classList.remove('sorting');
+      dropped = true;   // the click that follows a drop is not a choice of place
+      setTimeout(function () { dropped = false; }, 0);
+      var order = Array.prototype.map.call(nav.querySelectorAll('.go[data-i]'), function (go) { return d.places[+go.dataset.i]; });
+      if (keep && order.some(function (p, i) { return p !== state.places[i]; })) orderPlaces(order);
+      else renderTabs();
+    }
+    nav.addEventListener('pointerdown', function (ev) {
+      var go = ev.target.closest('.go[data-i]');
+      if (!go || ev.button || tabDrag) return;
+      tabDrag = { tab: go.parentNode, id: ev.pointerId, x: ev.clientX, y: ev.clientY, on: false, hold: null, places: state.places.slice() };
+      if (ev.pointerType !== 'mouse') tabDrag.hold = setTimeout(begin, HOLD_MS);
+    });
+    document.addEventListener('pointermove', function (ev) {
+      var d = tabDrag;
+      if (!d || ev.pointerId !== d.id) return;
+      if (!d.on) {
+        if (Math.abs(ev.clientX - d.x) < DRAG_PX && Math.abs(ev.clientY - d.y) < DRAG_PX) return;
+        if (d.hold) { finish(false); return; }   // a finger that moved before the hold: scrolling
+        begin();
+      }
+      var at = document.elementFromPoint(ev.clientX, ev.clientY), over = at && at.closest('#tabs .tab');
+      if (!over || over === d.tab) return;
+      var box = over.getBoundingClientRect();
+      var next = over.classList.contains('all') || ev.clientX > box.left + box.width / 2 ? over.nextSibling : over;
+      if (next !== d.tab && next !== d.tab.nextSibling) nav.insertBefore(d.tab, next);
+    });
+    document.addEventListener('pointerup', function (ev) { if (tabDrag && ev.pointerId === tabDrag.id) finish(true); });
+    document.addEventListener('pointercancel', function (ev) { if (tabDrag && ev.pointerId === tabDrag.id) finish(false); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') finish(false); });
+    // while a finger drags, the page must not scroll, nor a long press open the browser's menu
+    nav.addEventListener('touchmove', function (ev) { if (tabDrag && tabDrag.on) ev.preventDefault(); }, { passive: false });
+    nav.addEventListener('contextmenu', function (ev) { if (tabDrag && tabDrag.hold) ev.preventDefault(); });
+    nav.addEventListener('click', function (ev) {
+      if (dropped) { ev.stopImmediatePropagation(); ev.preventDefault(); }
+    }, true);
+    nav.addEventListener('keydown', function (ev) {
+      var go = ev.target.closest('.go[data-i]');
+      if (!go || !ev.shiftKey || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
+      ev.preventDefault();
+      var i = +go.dataset.i, j = i + (ev.key === 'ArrowLeft' ? -1 : 1), places = state.places.slice();
+      if (j < 0 || j >= places.length) return;
+      places.splice(j, 0, places.splice(i, 1)[0]);
+      orderPlaces(places);
+      nav.querySelector('.go[data-i="' + j + '"]').focus();
+    });
   }
 
   /* ---------------- drag-to-reorder (Columns panel) ---------------- */
@@ -2104,14 +2470,16 @@
       this.setAttribute('aria-expanded', String(open));
     });
 
-    // recent-places tabs: click to switch, × to forget
+    // recent-places tabs: drag to reorder, click to switch, × to forget
+    wireTabDrag($('#tabs'));
     $('#tabs').addEventListener('click', function (ev) {
       var x = ev.target.closest('button.x');
       if (x) { forgetPlace(+x.dataset.x); return; }
       var go = ev.target.closest('button.go');
       if (!go) return;
+      if (go.dataset.all) { showAll(); return; }
       var p = state.places[+go.dataset.i];
-      if (p && p !== state.place) setPlace(p);
+      if (p && (allView() || p !== state.place)) setPlace(p);
     });
 
     document.addEventListener('click', function (ev) {
@@ -2161,7 +2529,7 @@
     $('#expandAll').addEventListener('click', function () {
       var bodies = document.querySelectorAll('tbody.day');
       var allOpen = bodies.length && Array.prototype.every.call(bodies, function (b) { return b.classList.contains('open'); });
-      Array.prototype.forEach.call(bodies, function (b) { state.open[b.dataset.date] = !allOpen; });
+      Array.prototype.forEach.call(bodies, function (b) { state.open[b.dataset.k] = !allOpen; });
       closePop();
       renderTable();
     });
@@ -2232,24 +2600,28 @@
     // keep an open tab honest: re-fetch stale runs, and move the 'now' highlight + sky theme each hour
     var STALE_MS = 60 * 60 * 1000, RETURN_MS = 30 * 60 * 1000;
     function maybeRefresh(limit) {
-      if (document.hidden || !state.place || !state.fetchedAt) return;
-      if (Date.now() - state.fetchedAt > limit) refresh();
+      if (document.hidden || !state.place || !cur.data) return;
+      if (Date.now() - shownSince() > limit) refresh();
     }
     setInterval(function () {
       maybeRefresh(STALE_MS);
-      if (state.data && !document.hidden) {
-        var k = nowKey(state.data.tz);
-        if (k !== state.nowShown) { state.nowShown = k; closePop(); renderTable(); applyTheme(); }
+      if (cur.data && !document.hidden) {
+        var k = nowStamp();
+        if (k !== cur.nowShown) {
+          cur.nowShown = k;
+          if (allView()) { cur.data = allData(cur.data.list); renderPlace(); }   // past midnight somewhere: that row moves on a day
+          closePop(); renderTable(); applyTheme();
+        }
       }
     }, 60 * 1000);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
-      if (state.againDue) { state.again++; refresh(true); }   // a re-try that came due while the tab was hidden
+      if (state.againDue) { state.again++; openView(true); }   // a re-try that came due while the tab was hidden
       else maybeRefresh(RETURN_MS);
-      if (state.prevDue && state.data) { state.prevDue = false; state.prevAgain++; loadPrev(state.token); }   // refresh() clears prevDue
+      if (cur.prevDue && cur.data) { cur.prevDue = false; cur.prevAgain++; loadPrev(true); }   // a new view starts with prevDue off
     });
     // back online after a load that failed for want of a connection
-    window.addEventListener('online', function () { if (state.place && !state.data && $('#status').classList.contains('err')) refresh(); });
+    window.addEventListener('online', function () { if (state.place && cur.failed && $('#status').classList.contains('err')) refresh(); });
 
     if (!state.place) state.place = guessPlace();   // first visit: a starting place, worked out locally and not remembered
     save(); refresh();

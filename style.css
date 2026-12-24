@@ -187,6 +187,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   line-height: 1;
 }
 .tab .x:hover { color: var(--err); }
+.tab.all .go { padding-right: 11px; }   /* "All" has no × */
+.tab { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }   /* they can be dragged */
+.tab.dragging { opacity: .55; border-style: dashed; border-color: var(--accent); }
+.tabs.sorting, .tabs.sorting button { cursor: grabbing; }
 .tab.on { background: var(--accent-soft); border-color: var(--accent); }
 .tab.on .go { font-weight: 600; }
 .tabs:not([hidden]) + .top { padding-top: 10px; }
@@ -563,6 +567,12 @@ main:focus { outline: none; }
 .tog .dt { color: var(--dim); }
 .tog .rel { color: var(--accent); font-weight: 600; }
 
+/* "All places today": a row per place, its name where the day was */
+.fc.places th.when, .fc.places td.when { width: 15rem; }
+.fc.places .tog { max-width: 100%; text-align: left; }
+.fc.places .pl { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.fc.places .nm { font-weight: 600; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+
 /* stat cell: min  MEAN  max */
 
 .stat { white-space: nowrap; }
@@ -754,6 +764,10 @@ main:focus { outline: none; }
   .fc { font-size: .92em; }
   .fc thead th small { display: none; }
   .tog .dt { display: none; }
+  .fc.places th.when, .fc.places td.when { width: 7.5rem; min-width: 7.5rem; }
+  .fc.places .pl { flex-direction: column; gap: 0; }
+  .fc.places .nm { max-width: 5.6rem; }
+  .fc.places.mixed .tog .dt { display: inline; font-size: .85em; }
   .fc tr.h td.when { padding-left: 20px; }
   .collist { grid-template-columns: 1fr; }
 }
