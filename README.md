@@ -99,7 +99,7 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
 
 - Forecast data: [Open-Meteo](https://open-meteo.com/), CC BY 4.0. Model coverage differs:
   precipitation probability comes from ECMWF IFS, GFS, ICON, UKMO and GEM only; gusts are not
-  published by ECMWF AIFS or JMA; UV index is GFS only; sunshine is not published by JMA.
+  published by ECMWF AIFS or JMA; UV index is GFS, with UKMO for the next two days in and near the UK; sunshine is not published by JMA.
 - Place search: [Photon](https://photon.komoot.io/) by komoot, data © OpenStreetMap contributors.
 - Starting places: the [tz database](https://www.iana.org/time-zones)'s `zone.tab` (public domain).
 - Code: MIT, see `LICENSE`.

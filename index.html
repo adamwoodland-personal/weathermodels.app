@@ -112,7 +112,7 @@
    "name": "Why can the times be an hour off around a clock change?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Open-Meteo, which supplies the forecasts, gives every time at one fixed offset from UTC: the place's offset now. If the clocks change during the forecast, the times after the change stay on the old clock, an hour off local time, and so do the edges of those days. When that happens, the line under the place name says so. A day's rain adds up the hours stamped 00:00 to 23:00, each of which is the total for the hour before it."
+    "text": "Open-Meteo, which supplies the forecasts, gives every time at one fixed offset from UTC: the place's offset now. If the clocks change during the forecast, the times after the change stay on the old clock, an hour off local time, and so do the edges of those days. When that happens, the line under the place name says so. Each hour row shows the rain that falls in the hour starting at its time. A day's rain total runs from 23:00 the evening before to 23:00, because Open-Meteo stamps each hour's rain at the end of the hour, so it can differ a little from the sum of that day's rows."
    }
   },
   {
@@ -249,7 +249,7 @@
       <dt>Can I see today for all my places at once?</dt>
       <dd>Yes. Once you have looked up two or more places, the row of places at the top starts with "All". It swaps the ten days for one row per place, each showing that place’s own day, midnight to midnight in its own time, with the same columns, hour rows and model breakdowns. Pick a place, or search for one, to go back to its ten days. The page remembers which view you had. Drag the places at the top to change their order, on a phone after holding one for a moment; the rows follow. Up to ten places are kept.</dd>
       <dt>Why can the times be an hour off around a clock change?</dt>
-      <dd>Open-Meteo, which supplies the forecasts, gives every time at one fixed offset from UTC: the place's offset now. If the clocks change during the forecast, the times after the change stay on the old clock, an hour off local time, and so do the edges of those days. When that happens, the line under the place name says so. A day's rain adds up the hours stamped 00:00 to 23:00, each of which is the total for the hour before it.</dd>
+      <dd>Open-Meteo, which supplies the forecasts, gives every time at one fixed offset from UTC: the place's offset now. If the clocks change during the forecast, the times after the change stay on the old clock, an hour off local time, and so do the edges of those days. When that happens, the line under the place name says so. Each hour row shows the rain that falls in the hour starting at its time. A day's rain total runs from 23:00 the evening before to 23:00, because Open-Meteo stamps each hour's rain at the end of the hour, so it can differ a little from the sum of that day's rows.</dd>
       <dt>Is anything tracked or uploaded?</dt>
       <dd>Nothing is tracked: no cookies, no accounts, no analytics. Two things do leave your browser, both over HTTPS: the coordinates of the place you choose (or of every place in your row, for "All") go to Open-Meteo to fetch the forecasts, and the text you type in the search box (or your position, if you press "Find me") goes to Photon to look the place up. Your settings are stored in this browser only.</dd>
     </dl>

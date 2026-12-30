@@ -16,7 +16,7 @@
   --rule: rgba(15, 23, 42, .08);
   --text: #0f172a;
   --dim: #475569;
-  --faint: #64748b;
+  --faint: #5a687d;
   --text-bg: #0f172a;      /* text sitting directly on the page background */
   --dim-bg: #243247;
   --accent: #1d4ed8;
@@ -31,11 +31,13 @@
   --pop-bg: #ffffff;
   --shadow: 0 10px 30px rgba(15, 23, 42, .16);
   --wknd: #f1f5f9;
-  /* value tints for the big number (see band() in app.js) */
-  --v-cold2: #1e40af; --v-cold: #2563eb; --v-warm: #ea580c; --v-hot: #dc2626; --v-hot2: #9f1239;
-  --v-wet: #2563eb; --v-wet2: #1d4ed8; --v-wet3: #3730a3;
-  --v-breezy: #d97706; --v-gale: #dc2626;
-  --v-uvmod: #ca8a04; --v-uvhigh: #ea580c; --v-uvvhigh: #dc2626; --v-uvext: #7e22ce;
+  /* value tints for the big number (see band() in app.js). These, --faint and --dim are at least 4.5:1 (WCAG AA)
+     on every row background in their theme: --card, --card-2, --night-row, --wknd and --hover-when. */
+  --v-cold2: #1e40af; --v-cold: #235ede; --v-warm: #b34309; --v-hot: #c82323; --v-hot2: #9f1239;
+  --v-wet: #235ede; --v-wet2: #1d4ed8; --v-wet3: #3730a3;
+  --v-breezy: #9c5504; --v-gale: #c82323;
+  --v-uvmod: #8b5f03; --v-uvhigh: #b34309; --v-uvvhigh: #c82323; --v-uvext: #7e22ce;
+  --sun: #ad7603;         /* the Sky column's sun: a picture, so 3:1 is enough and it can stay yellower */
   --radius: 12px;
   color-scheme: light;
 }
@@ -60,7 +62,7 @@ html[data-night="1"] {
   --rule: rgba(255, 255, 255, .06);
   --text: #e5e9f0;
   --dim: #97a3b8;
-  --faint: #6f7c92;
+  --faint: #8b95a7;
   --text-bg: #e5e9f0;
   --dim-bg: #aab5c8;
   --accent: #60a5fa;
@@ -78,7 +80,7 @@ html[data-night="1"] {
   --v-cold2: #38bdf8; --v-cold: #60a5fa; --v-warm: #fb923c; --v-hot: #f87171; --v-hot2: #fb7185;
   --v-wet: #60a5fa; --v-wet2: #93c5fd; --v-wet3: #a5b4fc;
   --v-breezy: #fbbf24; --v-gale: #f87171;
-  --v-uvmod: #facc15; --v-uvhigh: #fb923c; --v-uvvhigh: #f87171; --v-uvext: #c084fc;
+  --v-uvmod: #facc15; --v-uvhigh: #fb923c; --v-uvvhigh: #f87171; --v-uvext: #c084fc; --sun: #facc15;
   color-scheme: dark;
 }
 html[data-sky="clear"][data-night="1"]    { --bg-grad: linear-gradient(180deg, #050a1f 0%, #101a3d 60%, #1d2a52 100%); --bg: #0f1834; }
@@ -100,7 +102,7 @@ html[data-mode="dark"] {
   --rule: rgba(255, 255, 255, .06);
   --text: #ececee;
   --dim: #9a9aa1;
-  --faint: #6c6c74;
+  --faint: #818188;
   --text-bg: #ececee;
   --dim-bg: #9a9aa1;
   --accent: #7aa7ff;
@@ -118,7 +120,7 @@ html[data-mode="dark"] {
   --v-cold2: #38bdf8; --v-cold: #7aa7ff; --v-warm: #ff9f5a; --v-hot: #ff7b7b; --v-hot2: #fb7185;
   --v-wet: #7aa7ff; --v-wet2: #93c5fd; --v-wet3: #a5b4fc;
   --v-breezy: #f5b942; --v-gale: #ff7b7b;
-  --v-uvmod: #facc15; --v-uvhigh: #ff9f5a; --v-uvvhigh: #ff7b7b; --v-uvext: #c084fc;
+  --v-uvmod: #facc15; --v-uvhigh: #ff9f5a; --v-uvvhigh: #ff7b7b; --v-uvext: #c084fc; --sun: #facc15;
   color-scheme: dark;
 }
 
@@ -472,6 +474,7 @@ main:focus { outline: none; }
 .fc-wrap.loading .status { margin-top: auto; }
 
 .fc-wrap {
+  position: relative;   /* the box the cells' .sr labels belong to; without it they made phone pages 35 px too wide */
   margin-top: 6px;
   background: var(--card);
   color: var(--text);
@@ -602,7 +605,7 @@ main:focus { outline: none; }
 .stat.dir .mean              { min-width: 3.4ch; }
 .stat.code .mean             { min-width: 0; font-size: .95em; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.ico.sun { color: var(--v-uvmod); } .ico.partly { color: var(--dim); } .ico.cloud, .ico.fog { color: var(--faint); }
+.ico.sun { color: var(--sun); } .ico.partly { color: var(--dim); } .ico.cloud, .ico.fog { color: var(--faint); }
 .ico.drizzle, .ico.rain { color: var(--v-wet); } .ico.snow { color: var(--v-cold2); } .ico.storm { color: var(--spread); }
 .arrow { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -4px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -614,6 +617,7 @@ main:focus { outline: none; }
 .stat.code .agree            { color: var(--faint); font-size: .72em; margin-left: 5px; }
 
 .stat.zero .mean { color: var(--dim); font-weight: 500; }
+.past .mean { color: var(--dim); }   /* before the tints, which still show in the hours gone by */
 /* value tints on the big number */
 .mean.v-cold2 { color: var(--v-cold2); } .mean.v-cold { color: var(--v-cold); }
 .mean.v-warm { color: var(--v-warm); } .mean.v-hot { color: var(--v-hot); } .mean.v-hot2 { color: var(--v-hot2); }
@@ -692,7 +696,10 @@ main:focus { outline: none; }
 .fc tr.h td.when { padding-left: 34px; color: var(--dim); }
 .fc tr.h.night td { background: var(--night-row); }
 .fc tr.h.night td.when { color: var(--faint); }
-.fc tr.h.past td { opacity: .45; }
+/* hours gone by: flat, in lighter type. Not see-through cells, whose small numbers fell to 1.7:1 */
+.fc tr.h.past td { background: var(--card); }
+.fc tr.h.past td.when { color: var(--faint); }
+.fc tr.h.past .mean { font-weight: 400; }
 .fc tr.h.now td.when { color: var(--accent); font-weight: 600; }
 .fc tr.h td.stat .mean { font-size: 1.02em; }
 .fc tr.h.note td { color: var(--faint); text-align: left; padding-left: 34px; font-style: italic; }
@@ -772,6 +779,11 @@ main:focus { outline: none; }
   .collist { grid-template-columns: 1fr; }
 }
 
+/* the smallest phones: the search row was 2 px wider than a 320 px screen */
+@media (max-width: 340px) {
+  .loc button[type="submit"], .loc .ghost { padding-left: 9px; padding-right: 9px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chev, .chips label { transition: none; }
 }
@@ -782,9 +794,9 @@ main:focus { outline: none; }
     --bg-grad: none; --bg: #fff; --card: #fff; --card-2: #f3f4f6; --line: #999; --line-soft: #ccc; --rule: #ddd;
     --text: #000; --dim: #333; --faint: #555; --text-bg: #000; --dim-bg: #333; --accent: #1d4ed8; --on-accent: #fff;
     --spread: #86198f; --up: #c2410c; --down: #1d4ed8; --night-row: #eee; --hover-when: #fff; --wknd: #f3f4f6; --shadow: none;
-    --v-cold2: #1e40af; --v-cold: #2563eb; --v-warm: #ea580c; --v-hot: #dc2626; --v-hot2: #9f1239;
-    --v-wet: #2563eb; --v-wet2: #1d4ed8; --v-wet3: #3730a3; --v-breezy: #d97706; --v-gale: #dc2626;
-    --v-uvmod: #ca8a04; --v-uvhigh: #ea580c; --v-uvvhigh: #dc2626; --v-uvext: #7e22ce;
+    --v-cold2: #1e40af; --v-cold: #235ede; --v-warm: #b34309; --v-hot: #c82323; --v-hot2: #9f1239;
+    --v-wet: #235ede; --v-wet2: #1d4ed8; --v-wet3: #3730a3; --v-breezy: #9c5504; --v-gale: #c82323;
+    --v-uvmod: #8b5f03; --v-uvhigh: #b34309; --v-uvvhigh: #c82323; --v-uvext: #7e22ce; --sun: #ad7603;
     color-scheme: light;
   }
   body { background: #fff; font-size: 12px; }
@@ -795,6 +807,5 @@ main:focus { outline: none; }
   .fc th, .fc td { padding: 0 6px; }
   .fc tr.d td { height: 26px; }
   .fc tr.h td { height: 20px; }
-  .fc tr.h.past td { opacity: 1; }
   .place .meta { white-space: normal; }
 }

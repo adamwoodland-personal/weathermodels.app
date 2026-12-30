@@ -44,7 +44,7 @@ table.acc .medal { margin-right: 4px; }
 table.acc tbody th { font-weight: 600; }
 table.acc .org { display: block; font-weight: 400; font-size: .82em; color: var(--faint); }
 table.acc .ranked { background: var(--accent-soft); font-weight: 600; }
-table.acc thead .ranked { color: var(--text); }
+table.acc thead .ranked, table.acc thead .ranked .u { color: var(--text); }   /* (the units too: --faint is under 4.5:1 on this tint) */
 table.acc tr.lead th, table.acc tr.lead td { font-weight: 700; }
 .acc-tie { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font: inherit; font-size: .74em; font-weight: 600;
   border: 1px solid var(--accent); color: var(--accent); background: transparent; white-space: nowrap; line-height: 1.5; }

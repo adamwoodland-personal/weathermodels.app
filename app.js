@@ -133,7 +133,7 @@
       desc: 'Lowest "feels like" temperature: air temperature adjusted for humidity, wind and sunshine. The small arrow shows whether the models’ mean has moved by 1° or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
     { key: 'rain',      label: 'Rain',       kind: 'precip', daily: 'precipitation_sum',             hourly: 'precipitation',             wide: 5, hwide: 2,
       drift: { agg: 'sum', thr: 1, words: ['wetter', 'drier'] },
-      desc: 'Total precipitation for the day: rain, showers and melted snow. Hour rows show the amount falling in that hour. The small arrow shows whether the models’ mean has moved by 1 mm or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
+      desc: 'Total precipitation for the day: rain, showers and melted snow. Hour rows show the amount falling in that hour: the 14:00 row is 14:00 to 15:00. The small arrow shows whether the models’ mean has moved by 1 mm or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
     { key: 'pop',       label: 'Chance',     kind: 'pct',    daily: 'precipitation_probability_max', hourly: 'precipitation_probability', wide: 40,
       desc: 'Chance of at least 0.1 mm of precipitation in an hour, from each model’s ensemble spread. The day value is the wettest hour’s chance. Only ECMWF IFS, GFS, ICON, UKMO and GEM publish it.' },
     // Rain odds: built from every run of six ensembles (loadEns, attachEns), not from the forecast API.
@@ -186,7 +186,7 @@
       drift: { agg: 'sum', thr: 3600, words: ['more sunshine', 'less sunshine'] },
       desc: 'Hours of direct sunshine in the day (minutes in the hour rows). Not published by JMA. The small arrow shows whether the models’ mean has moved by 1 hour or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
     { key: 'uv',        label: 'UV',         kind: 'uv',     daily: 'uv_index_max',                  hourly: 'uv_index',                  wide: 3,
-      desc: 'Peak clear-sky UV index. GFS is the only model that publishes it, so the cell shows that single value instead of a min–mean–max spread.' },
+      desc: 'Highest UV index of the day, with the forecast cloud taken into account, so a cloudy day reads lower than a clear one. Only GFS publishes it, with UKMO for the next two days in and near the UK, so most cells show a single value instead of a min–mean–max spread.' },
     { key: 'sky',       label: 'Sky',        kind: 'code',   daily: 'weather_code',                  hourly: 'weather_code',
       desc: 'The most common weather summary across the models (WMO code); the day value is each model’s most severe hour. Hover or tap for what every model says.' }
   ];
@@ -199,6 +199,13 @@
   var HOURLY_VARS = uniq(COLUMNS.map(function (c) { return c.hourly; }));
   var HKIND = {};   // hourly variable -> kind name (for 3-hour aggregation)
   COLUMNS.forEach(function (c) { if (c.hourly && !HKIND[c.hourly]) HKIND[c.hourly] = c.hkind || c.kind; });
+  // Open-Meteo stamps these at the end of the hour they cover (its docs' "preceding hour"): the 14:00 rain fell
+  // from 13:00 to 14:00. An hour row therefore takes them from the next stamp (rowVals), so the 14:00 row shows
+  // 14:00 to 15:00, as its label and the "now" mark say; until 2026-12-30 it showed the hour before. The other
+  // variables are the value at that moment. Day totals and trends keep the stamps as they come (see FROM_HOURS).
+  var PRECEDING = {};
+  ['precipitation', 'precipitation_probability', 'snowfall', 'wind_gusts_10m', 'sunshine_duration', 'uv_index']
+    .forEach(function (v) { PRECEDING[v] = true; });
   var OMIT = {};    // hourly variable -> {modelId: true} for the models a column leaves out (`omit`)
   COLUMNS.forEach(function (c) {
     (c.omit || []).forEach(function (id) { (OMIT[c.hourly] = OMIT[c.hourly] || {})[id] = true; });
@@ -217,7 +224,9 @@
   // Day totals are added up from the day's own hours, not taken from Open-Meteo's daily answer.
   // For the 3- and 6-hourly models (ECMWF IFS, AIFS, CMA, JMA) its daily total covers a window that
   // starts 4-7 hours before local midnight, so rain moved between days and a day's figure did not
-  // match its own hour rows (found 2026-10-24); for the hourly models the two agree exactly. Until
+  // match its own hours (found 2026-10-24); for the hourly models the two agree exactly. A day is its
+  // stamps 00:00 to 23:00, so a total runs from 23:00 the evening before to 23:00 (kept so, 2026-11-19),
+  // an hour earlier than the hour rows' midnight to midnight (see PRECEDING). Until
   // the hourly data arrives these cells show a dash. Wet hours counts the hours with any precipitation,
   // which is how Open-Meteo counts them. The cloud layers (fromHours) have no daily value at all, so
   // theirs is the mean of the day's hours, and they stay dashes if the hourly request fails.
@@ -627,6 +636,7 @@
 
   function fetchHourly(places, asked) {
     var u = baseUrl(API, places, asked);
+    u.searchParams.set('forecast_days', String((asked ? ALL_DAYS : DAYS) + 1));   // the last day's 23:00 row needs the next midnight (PRECEDING)
     u.searchParams.set('hourly', (asked ? asked.hourly : HOURLY_VARS).concat(['is_day']).join(','));
     return getJson(u, 'Open-Meteo hourly');
   }
@@ -756,7 +766,7 @@
 
   /* ---------------- normalise ----------------
    * data.days[i] = { date, vals: {dailyVar: {modelId: v}}, api: {dailyVar: {modelId: v}} (FROM_HOURS only),
-   *                  hours: [{time, night, vals: {hourlyVar: {modelId: v}}}], prev: {colKey: {lag: {modelId: dayValue}}},
+   *                  hours: [{time, night, vals: {hourlyVar: {modelId: v}}, row: the same for its hour row (rowVals)}], prev: {colKey: {lag: {modelId: dayValue}}},
    *                  of: the data it belongs to }
    * data.asked: null, or for data fetched for the list the variables it has; data.at: when it arrived; data.hourly and
    * data.ens (the ensemble runs for Rain odds): '' not asked for yet, 'wait' in flight, 'done', 'fail'
@@ -805,14 +815,28 @@
   function shownSince() { return dataList().reduce(function (t, d) { return Math.min(t, d.at); }, Infinity); }   // the oldest forecast on show
   function nowStamp() { return dataList().map(function (d) { return nowKey(d.tz); }).join(); }
 
+  // What the hour row at one stamp shows: PRECEDING variables from the next stamp, the others from its own. A weather
+  // code is both, by Open-Meteo's docs: rain, snow and thunder (51 up) are the preceding hour's, cloud and fog the
+  // moment's. So the next stamp's code counts if it is wet, else this one's, unless this one's is the hour before's rain.
+  function rowVals(vals, next) {
+    var row = {};
+    HOURLY_VARS.forEach(function (v) { row[v] = !PRECEDING[v] ? vals[v] : next ? next[v] : {}; });
+    var here = vals.weather_code, then = next ? next.weather_code : {}, sky = row.weather_code = {};
+    MODELS.forEach(function (m) {
+      var code = then[m.id] >= 51 || !(here[m.id] < 51) ? then[m.id] : here[m.id];
+      if (code !== undefined) sky[m.id] = code;
+    });
+    return row;
+  }
+
   function attachHourly(data, j) {
-    var h = j.hourly, byDate = {};
+    var h = j.hourly, byDate = {}, prev = null;
     data.days.forEach(function (day) { byDate[day.date] = day; day.hours = []; });
     var dayKeys = MODELS.map(function (m) { return 'is_day_' + m.id; }).filter(function (k) { return h[k]; });
     h.time.forEach(function (t, i) {
       var day = byDate[t.slice(0, 10)];
-      if (!day) return;
-      var hour = { time: t, night: false, vals: {} };
+      if (!day && !prev) return;   // the stamp after the last day is read for that day's last row, then dropped
+      var hour = { time: t, night: false, vals: {}, row: null };
       for (var k = 0; k < dayKeys.length; k++) {
         var v = h[dayKeys[k]][i];
         if (v != null) { hour.night = v === 0; break; }
@@ -824,9 +848,12 @@
           if (x != null && !(OMIT[v] && OMIT[v][m.id])) hour.vals[v][m.id] = clean(x, v);
         });
       });
-      day.hours.push(hour);
+      if (prev) prev.row = rowVals(prev.vals, hour.vals);
+      prev = day ? hour : null;
+      if (day) day.hours.push(hour);
     });
-    // each model's day totals from the same hours the rows show; a model missing any hour of the day
+    if (prev) prev.row = rowVals(prev.vals, null);   // no later stamp: that row's preceding-hour cells stay dashes
+    // each model's day totals from the day's own stamps (see FROM_HOURS); a model missing any hour of the day
     // gets no total rather than a short one
     data.days.forEach(function (day) {
       Object.keys(FROM_HOURS).forEach(function (v) {
@@ -1083,7 +1110,7 @@
   function blocksFor(day) {
     if (state.step === 1) {
       return day.hours.map(function (h) {
-        return { label: h.time.slice(11, 16), start: h.time.slice(0, 13), end: h.time.slice(0, 13), night: h.night, vals: h.vals };
+        return { label: h.time.slice(11, 16), start: h.time.slice(0, 13), end: h.time.slice(0, 13), night: h.night, vals: h.row };
       });
     }
     var blocks = [];
@@ -1094,7 +1121,7 @@
         vals[v] = {};
         MODELS.forEach(function (m) {
           var xs = [];
-          hs.forEach(function (h) { if (m.id in h.vals[v]) xs.push(h.vals[v][m.id]); });
+          hs.forEach(function (h) { if (m.id in h.row[v]) xs.push(h.row[v][m.id]); });
           if (xs.length === hs.length) vals[v][m.id] = foldBlock(xs, HKIND[v]);
         });
       });
@@ -1777,7 +1804,7 @@
     if (!day) day = data.days[0];
     if (!day) return null;
     day.hours.forEach(function (h) { if (h.time.slice(0, 13) === now) hour = h; });
-    var per = collect(hour ? hour.vals.weather_code : day.vals.weather_code);
+    var per = collect(hour ? hour.row.weather_code : day.vals.weather_code);
     var code = per.length ? mode(per.map(function (p) { return p.v; })).value : null;
     var night;
     if (hour) night = hour.night;
