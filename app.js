@@ -19,13 +19,15 @@
  * exists, so the same nine sources work anywhere in the world.
  *
  * Everything runs in the browser; place, units, step, source and column choices live in
- * localStorage and are mirrored into the URL so a view can be shared.
+ * localStorage and are mirrored into the URL so a view can be shared. A link's choices are shown
+ * without replacing the visitor's own (see load), and a change saves only itself (see save).
  */
 
 (function () {
   'use strict';
 
   var LS_KEY = 'cw-v3';
+  var SETTINGS = ['units', 'step', 'avg', 'enabled', 'cols'];   // state's names for the settings a link can carry
   var DAYS = 10;
   var ALL_DAYS = 2;              // what "All places today" asks for: today, and tomorrow for when midnight passes with the page open
   var API = 'https://api.open-meteo.com/v1/forecast';
@@ -263,6 +265,7 @@
     mode: 'colour',       // 'colour' (theme follows the current sky) | 'dark' (saved, not in the URL)
     enabled: {},          // model id -> boolean
     cols: [],             // [{key, on}] in display order
+    link: {},             // SETTINGS name -> true while it shows the opened link's choice, not the visitor's own
     open: {},             // date -> boolean (expanded)
     again: 0,             // automatic re-tries since the forecast last arrived (or was asked for by hand)
     againDue: false       // a re-try came due while the tab was hidden: it runs when the tab is shown
@@ -338,7 +341,7 @@
       if (cur.data) cur.data = allData(cur.data.list.filter(function (d) { return d.place !== gone; }));
       prevJobs = prevJobs.filter(function (job) { return job.d.place !== gone; });
       closePop();
-      save();
+      save('places');
       renderPlace();
       renderTable();
       applyTheme();
@@ -352,11 +355,11 @@
       // out of the address too (gone), so a reload does not bring it back
       state.place = { name: gone.name, where: gone.where, lat: gone.lat, lon: gone.lon, temp: true, gone: true };
       state.savedPlace = null;
-      save();
+      save('places');
       renderPlace();
       return;
     }
-    save();
+    save('places');
     renderTabs();
   }
 
@@ -391,10 +394,56 @@
     return out;
   }
 
+  function readSaved() {
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { return null; }
+  }
+
+  // the visitor's own SETTINGS, from what is saved in this browser
+  function ownSettings(saved) {
+    var own = {
+      units: saved.units === 'imperial' ? 'imperial' : 'metric',
+      step: saved.step === 1 ? 1 : 3,
+      avg: saved.avg === 'median' ? 'median' : 'mean',
+      enabled: {}, cols: []
+    }, seen = {};
+    MODELS.forEach(function (m) {
+      own.enabled[m.id] = !(saved.enabled && saved.enabled[m.id] === false);
+    });
+    (saved.cols || []).forEach(function (c) {
+      if (COL[c.key] && !seen[c.key]) { seen[c.key] = true; own.cols.push({ key: c.key, on: !!c.on }); }
+    });
+    COLUMNS.forEach(function (c) {
+      if (seen[c.key]) return;
+      // a saved view that predates a column with `after` gets it beside that column, shown if that one is
+      var next = saved.cols && c.after ? own.cols.findIndex(function (x) { return x.key === c.after; }) : -1;
+      if (next >= 0) own.cols.splice(next + 1, 0, { key: c.key, on: own.cols[next].on });
+      else own.cols.push({ key: c.key, on: !saved.cols && DEFAULT_COLS.indexOf(c.key) >= 0 });
+    });
+    return own;
+  }
+
+  // the SETTINGS a link carries that differ from the visitor's own
+  function linkSettings(q, own) {
+    var units = q.get('units'), step = q.get('step'), avg = q.get('avg'), link = {};
+    if ((units === 'imperial' || units === 'metric') && units !== own.units) link.units = units;
+    if ((step === '3' || step === '1') && +step !== own.step) link.step = +step;
+    if ((avg === 'median' || avg === 'mean') && avg !== own.avg) link.avg = avg;
+    if (q.has('cols')) {
+      var cols = colsFromKeys(param(q, 'cols') ? param(q, 'cols').split(',') : []);
+      if (colKeys(cols) !== colKeys(own.cols)) link.cols = cols;
+    }
+    if (q.has('off')) {   // models switched off, so a shared link reproduces the sender's numbers
+      var offIds = param(q, 'off').split(','), enabled = {};
+      MODELS.forEach(function (m) { enabled[m.id] = offIds.indexOf(m.id) < 0; });
+      if (offKeys(enabled) !== offKeys(own.enabled)) link.enabled = enabled;
+    }
+    return link;
+  }
+  function colKeys(cols) { return cols.filter(function (c) { return c.on; }).map(function (c) { return c.key; }).join(','); }
+  function offKeys(enabled) { return MODELS.filter(function (m) { return !enabled[m.id]; }).map(function (m) { return m.id; }).join(','); }
+
   function load() {
-    var saved = null;
-    try { saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { saved = null; }
-    saved = saved || {};
+    var stored = readSaved(), saved = stored || {};
     state.places = (saved.places || []).filter(function (p) {
       return p && isFinite(+p.lat) && isFinite(+p.lon);
     }).map(function (p) {
@@ -407,28 +456,18 @@
     }
     state.savedPlace = state.place;
     state.view = saved.view === 'all' ? 'all' : 'days';
-    state.units = saved.units === 'imperial' ? 'imperial' : 'metric';
-    state.step = saved.step === 1 ? 1 : 3;
-    state.avg = saved.avg === 'median' ? 'median' : 'mean';
     state.mode = saved.mode === 'dark' ? 'dark' : 'colour';
-    MODELS.forEach(function (m) {
-      state.enabled[m.id] = !(saved.enabled && saved.enabled[m.id] === false);
-    });
-    var seen = {};
-    state.cols = [];
-    (saved.cols || []).forEach(function (c) {
-      if (COL[c.key] && !seen[c.key]) { seen[c.key] = true; state.cols.push({ key: c.key, on: !!c.on }); }
-    });
-    COLUMNS.forEach(function (c) {
-      if (seen[c.key]) return;
-      // a saved view that predates a column with `after` gets it beside that column, shown if that one is
-      var next = saved.cols && c.after ? state.cols.findIndex(function (x) { return x.key === c.after; }) : -1;
-      if (next >= 0) state.cols.splice(next + 1, 0, { key: c.key, on: state.cols[next].on });
-      else state.cols.push({ key: c.key, on: !saved.cols && DEFAULT_COLS.indexOf(c.key) >= 0 });
-    });
+    var own = ownSettings(saved);
+    SETTINGS.forEach(function (k) { state[k] = own[k]; });
 
-    // a shared link overrides the saved view
+    // A shared link or a bookmark overrides the saved view while it is open. Its settings are not saved over the
+    // visitor's own (until 2026-12-30 they were, so an old bookmark kept undoing newer columns): state.link marks
+    // them, and renderLinkNote offers the way back. With nothing saved here yet, they become the visitor's own.
+    // An address this page wrote from the visitor's own settings (history.state, see syncUrl) is not a link: a
+    // reload of a tab left open while another one changed something shows the newer settings.
     var q = linkParams();
+    var link = stored && history.state && history.state.own ? {} : linkSettings(q, own);
+    Object.keys(link).forEach(function (k) { state[k] = link[k]; if (stored) state.link[k] = true; });
     var at = (param(q, 'at') || '').split(',');
     if (q.get('view') === 'today') state.view = 'all';   // this browser's own places: the link carries none
     if (at.length === 2 && isFinite(+at[0]) && isFinite(+at[1])) {
@@ -436,14 +475,6 @@
       var linked = { name: param(q, 'n') || (+at[0]).toFixed(2) + ', ' + (+at[1]).toFixed(2), where: param(q, 'w') || '', lat: +at[0], lon: +at[1] };
       if (q.get('tmp') === '1') { linked.temp = true; state.place = linked; }   // e.g. nearest.land's "Weather here": show, don't remember
       else { state.place = rememberPlace(linked); state.savedPlace = state.place; }
-    }
-    if (q.get('units') === 'imperial' || q.get('units') === 'metric') state.units = q.get('units');
-    if (q.get('step') === '3' || q.get('step') === '1') state.step = +q.get('step');
-    if (q.get('avg') === 'median' || q.get('avg') === 'mean') state.avg = q.get('avg');
-    if (q.has('cols')) state.cols = colsFromKeys(param(q, 'cols') ? param(q, 'cols').split(',') : []);
-    if (q.has('off')) {   // models switched off, so a shared link reproduces the sender's numbers
-      var offIds = param(q, 'off').split(',');
-      MODELS.forEach(function (m) { state.enabled[m.id] = offIds.indexOf(m.id) < 0; });
     }
     if (allView() && state.places.length < 2) state.view = 'days';
     if (allView() && !state.place) state.place = state.savedPlace = state.places[0];
@@ -480,15 +511,24 @@
     return v;
   }
 
-  function save() {
+  // Saves what was just changed (one of SETTINGS, 'mode', or 'places' for the place, the list and the view) into
+  // what is stored now, which another tab may have changed since this one opened: saving everything, as it did
+  // until 2026-12-30, put this tab's older columns back. A setting changed here is the visitor's own from then on,
+  // even if it started as a link's. With no argument (the page opening): all but the settings a link brought.
+  function save(what) {
+    delete state.link[what];
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify({
-        place: state.place && state.place.temp ? state.savedPlace : state.place, places: state.places,
-        view: state.view, units: state.units, step: state.step, avg: state.avg, mode: state.mode,
-        enabled: state.enabled, cols: state.cols
-      }));
+      var s = readSaved() || {};
+      if (!what || what === 'places') {
+        s.place = state.place && state.place.temp ? state.savedPlace : state.place;
+        s.places = state.places;
+        s.view = state.view;
+      }
+      SETTINGS.concat('mode').forEach(function (k) { if (what ? k === what : !state.link[k]) s[k] = state[k]; });
+      localStorage.setItem(LS_KEY, JSON.stringify(s));
     } catch (e) { /* private mode etc. — fine */ }
     syncUrl();
+    renderLinkNote();
   }
 
   function syncUrl() {
@@ -500,16 +540,16 @@
       if (state.place.name) q.set('n', state.place.name);
       if (state.place.where) q.set('w', state.place.where);
     }
-    var vis = state.cols.filter(function (c) { return c.on; }).map(function (c) { return c.key; });
-    if (vis.join(',') !== DEFAULT_COLS.join(',')) q.set('cols', vis.join(','));
-    var off = MODELS.filter(function (m) { return !state.enabled[m.id]; }).map(function (m) { return m.id; });
-    if (off.length) q.set('off', off.join(','));
-    if (imperial()) q.set('units', 'imperial');
-    if (state.step === 1) q.set('step', '1');
-    if (state.avg === 'median') q.set('avg', 'median');
+    // the defaults are left out, unless a link brought them: a reload then still shows the link's view
+    var link = state.link, vis = colKeys(state.cols), off = offKeys(state.enabled);
+    if (link.cols || vis !== DEFAULT_COLS.join(',')) q.set('cols', vis);
+    if (link.enabled || off) q.set('off', off);
+    if (link.units || imperial()) q.set('units', state.units);
+    if (link.step || state.step === 1) q.set('step', state.step);
+    if (link.avg || state.avg === 'median') q.set('avg', state.avg);
     if (state.place.temp && !state.place.gone) q.set('tmp', '1');
     var s = q.toString();
-    try { history.replaceState(null, '', location.pathname + (s ? '#' + s : '')); lastHash = location.hash; } catch (e) { /* file:// etc. */ }
+    try { history.replaceState({ own: !Object.keys(link).length }, '', location.pathname + (s ? '#' + s : '')); lastHash = location.hash; } catch (e) { /* file:// etc. */ }
   }
 
   /* ---------------- fetching ---------------- */
@@ -1744,6 +1784,35 @@
     });
   }
 
+  // the settings' own controls: on opening the page, and when the visitor's own replace a link's
+  function renderSettings() {
+    renderSeg('#units', 'units', state.units);
+    renderSeg('#step', 'step', state.step);
+    renderAvg();
+    renderDisagree();
+    renderColumns();
+    renderSources();
+  }
+
+  // above the table while it shows a link's settings: say so, and offer the visitor's own
+  function renderLinkNote() {
+    var keys = Object.keys(state.link), word = keys.join() === 'cols' ? 'columns' : 'settings';
+    $('#linkNote').hidden = !keys.length;
+    $('#linkNoteText').textContent = 'These ' + word + ' came with the link or bookmark you opened. Yours are still saved.';
+    $('#useMine').textContent = 'Use my ' + word;
+  }
+
+  function useMine() {
+    var own = ownSettings(readSaved() || {});
+    Object.keys(state.link).forEach(function (k) { state[k] = own[k]; });
+    state.link = {};
+    syncUrl();
+    renderLinkNote();
+    renderSettings();
+    refresh();
+    $('#main').focus({ preventScroll: true });   // the button has gone
+  }
+
   // tooltip on the word "disagree" in the tagline: the per-column thresholds behind the purple
   function renderDisagree() {
     var el = $('#disagree');
@@ -2238,7 +2307,7 @@
     state.place = rememberPlace(p);
     state.savedPlace = state.place;
     state.open = {};
-    save();
+    save('places');
     openView();
     return state.place;
   }
@@ -2250,13 +2319,13 @@
     state.open = {};
     if (state.places.indexOf(state.place) < 0) state.place = state.places.indexOf(state.savedPlace) >= 0 ? state.savedPlace : state.places[0];
     state.savedPlace = state.place;
-    save();
+    save('places');
     openView();
   }
 
   var colTimer = null;
   function applyColumns() {
-    save();
+    save('cols');
     renderColumns();
     renderHead();
     clearTimeout(colTimer);
@@ -2334,7 +2403,7 @@
         if (!r || state.place !== place) return;
         place.name = r.name;
         place.where = r.where;
-        save();
+        save('places');
         renderPlace();
         if (allView()) renderTable();   // moved to the list of places meanwhile: its row has the name too
       });
@@ -2357,7 +2426,7 @@
   function orderPlaces(places) {
     state.places = places;
     closePop();
-    save();
+    save('places');
     renderTabs();
     if (!allView()) return;
     if (cur.data) cur.data = allData(cur.data.list);   // the same forecasts in the new order
@@ -2464,14 +2533,9 @@
 
   function init() {
     load();
-    renderSeg('#units', 'units', state.units);
-    renderSeg('#step', 'step', state.step);
-    renderAvg();
-    renderDisagree();
+    renderSettings();
     applyTheme();
-    renderColumns();
     renderHead();
-    renderSources();
 
     if (!navigator.geolocation) $('#findMe').hidden = true;
 
@@ -2522,7 +2586,7 @@
       var b = ev.target.closest('button[data-units]');
       if (!b || b.dataset.units === state.units) return;
       state.units = b.dataset.units;
-      save();
+      save('units');
       renderSeg('#units', 'units', state.units);
       renderColumns();
       renderDisagree();
@@ -2532,7 +2596,7 @@
       var b = ev.target.closest('button[data-step]');
       if (!b || +b.dataset.step === state.step) return;
       state.step = +b.dataset.step;
-      save();
+      save('step');
       renderSeg('#step', 'step', state.step);
       closePop();
       renderTable();
@@ -2541,7 +2605,7 @@
       var b = ev.target.closest('button[data-avg]');
       if (!b || b.dataset.avg === state.avg) return;
       state.avg = b.dataset.avg;
-      save();
+      save('avg');
       renderAvg();
       closePop();
       renderTable();
@@ -2550,7 +2614,7 @@
       var b = ev.target.closest('button[data-mode]');
       if (!b || b.dataset.mode === state.mode) return;
       state.mode = b.dataset.mode;
-      save();
+      save('mode');
       applyTheme();
     });
     $('#expandAll').addEventListener('click', function () {
@@ -2565,7 +2629,7 @@
       var cb = ev.target;
       if (!cb.dataset.model) return;
       state.enabled[cb.dataset.model] = cb.checked;
-      save();
+      save('enabled');
       $('#srcCount').textContent = enabledCount() + ' of ' + MODELS.length;
       closePop();
       renderTable();
@@ -2588,6 +2652,7 @@
         panels.forEach(function (p) { setPanel(p, p === entry && open); });
       });
     });
+    $('#useMine').addEventListener('click', useMine);
     $('#colsReset').addEventListener('click', function () {
       state.cols = defaultCols();
       applyColumns();

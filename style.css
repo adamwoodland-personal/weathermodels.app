@@ -261,7 +261,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
 .loc input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.loc button[type="submit"], .panel-actions button:not(.ghost) {
+.loc button[type="submit"], .panel-actions button:not(.ghost), .link-note button {
   background: var(--accent);
   color: var(--on-accent);
   border: 0;
@@ -713,6 +713,11 @@ main:focus { outline: none; }
 .status.err { color: var(--err); }
 .status .again { margin-left: 6px; }
 
+/* above the table while it shows the settings of an opened link or bookmark (renderLinkNote in app.js) */
+.link-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 8px 2px; color: var(--text-bg); font-size: .95em; }
+.link-note button { padding: 3px 12px; font-size: 1em; line-height: 1.4; }
+.link-note[hidden] { display: none; }
+
 /* collapsed About / FAQ: present for readers and crawlers, out of the way for everyone else */
 /* under the table: "After Thu 10 Dec? See the 30-day forecast for …" (filled in by app.js) */
 .further { margin: 10px 2px 0; color: var(--text-bg); font-size: .95em; }
@@ -754,6 +759,7 @@ main:focus { outline: none; }
   .bar-toggle[aria-expanded="true"] .chev { transform: rotate(45deg); }
   .bar { display: none; }
   .bar.open { display: flex; }
+  .link-note button { padding: 6px 12px; }   /* on its own line here: easier to tap */
   .fc-wrap { overflow-x: auto; }
   .fc-wrap .fc { overflow: visible; }
   .fc thead th { position: static; }
@@ -800,7 +806,7 @@ main:focus { outline: none; }
     color-scheme: light;
   }
   body { background: #fff; font-size: 12px; }
-  .skip, .tabs, .loc, .bar, .bar-toggle, .panel, #pop, .about, .footer, .status, .chev, .further, .onward { display: none !important; }
+  .skip, .tabs, .loc, .bar, .bar-toggle, .panel, #pop, .about, .footer, .status, .chev, .further, .onward, .link-note { display: none !important; }
   .top { padding: 0 0 6px; }
   .fc-wrap, .fc-wrap.scroll { box-shadow: none; border-color: #999; margin: 0; overflow: visible; }
   .fc thead th { position: static; }

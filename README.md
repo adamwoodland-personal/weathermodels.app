@@ -83,7 +83,10 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
 - Place, units, step, model toggles and column layout are kept in `localStorage` and mirrored
   into the URL after a `#` (`#at=lat,lon&n=…&cols=…&off=…&units=…&step=…&avg=…`), which the browser never
   sends to the server, so places stay out of its logs (older `?at=` links still open). A link reproduces a view
-  exactly, including which models were switched off. `tmp=1` shows a place without remembering it.
+  exactly, including which models were switched off, but its settings are not saved over the visitor's own: a note
+  above the table offers "Use my columns" (or settings), and changing one keeps it. In a browser with nothing saved
+  yet they are kept. A change saves only itself, so two open tabs do not undo each other's settings. `tmp=1` shows
+  a place without remembering it.
 - A first visit starts at the main city of the browser's time zone, from a table in `app.js` built from the tz
   database's `zone.tab`, so no server is asked to choose it. It is shown as a `tmp=1` place, so it joins the
   recent places only if the visitor picks it. Coordinates are kept in `localStorage` only for places in the
