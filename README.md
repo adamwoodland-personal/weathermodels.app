@@ -22,8 +22,8 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
   Météo-France ARPEGE, ECCC GEM, JMA and CMA GRAPES. The "seamless" variants blend each agency's
   regional high-resolution model where one exists, so the same list works worldwide. Switch any
   model off and every cell recomputes.
-- **24 columns to choose from**, drag or arrow them into any order: temperature high/low,
-  feels-like, rain, chance of rain, rain odds, wet hours, snow, wind, wind average, gusts, wind direction
+- **25 columns to choose from**, drag or arrow them into any order: temperature high/low, the
+  temperature now (today only: each model's forecast for this moment, not a measurement), feels-like, rain, chance of rain, rain odds, wet hours, snow, wind, wind average, gusts, wind direction
   (circular mean), cloud, low/mid/high cloud (without GEM, whose layers don't match its own total), visibility, humidity, dew point, pressure, sunshine, UV and a "Sky" summary
   (the most common WMO weather code, with how many models agree).
 - **Rain odds:** the chance of under 1 mm, 1 to 5 mm and over 5 mm of precipitation in the day,

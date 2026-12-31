@@ -89,6 +89,9 @@
    *           Only variables Open-Meteo's previous-runs archive keeps can have one: it has no
    *           precipitation_probability or uv_index, and wet hours, wind direction and the weather
    *           code are not up/down quantities.
+   * now    -> worked out for this moment from the hourly values (setNow): only today's row has one.
+   * after  -> where a view saved before the column existed gets it: beside that column, and switched on
+   *           if that one is and the column is one of DEFAULT_COLS (ownSettings).
    * omit   -> model ids whose values this column leaves out, for a model whose figures do not hold
    *           together (dropped as the hourly answer is read, so its hour rows and day value go too).
    * desc   -> the header tooltip and the Columns panel text.
@@ -127,6 +130,8 @@
     { key: 'low',       label: 'Low',        kind: 'temp',   daily: 'temperature_2m_min',            hourly: 'temperature_2m',            wide: 4,
       drift: { agg: 'min', thr: 1 },
       desc: 'Lowest air temperature of the day, 2 m above ground. Hour rows show the temperature for that hour. The small arrow shows whether the models’ mean has moved by 1° or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
+    { key: 'now',       label: 'Now',        kind: 'temp',   daily: 'temperature_2m_now', now: true,  hourly: 'temperature_2m',            wide: 4, after: 'low',
+      desc: 'Air temperature right now, 2 m above ground, as each model forecasts it, worked out between its hourly figures. It is a forecast, not a thermometer reading. It updates by itself while the page is open. Only today has one; hour rows show the temperature for that hour.' },
     { key: 'feelsHigh', label: 'Feels high', kind: 'temp',   daily: 'apparent_temperature_max',      hourly: 'apparent_temperature',      wide: 4,
       drift: { agg: 'max', thr: 1 },
       desc: 'Highest "feels like" temperature: air temperature adjusted for humidity, wind and sunshine. The small arrow shows whether the models’ mean has moved by 1° or more since their forecast made three days ahead (or two, or one); only the next few days have one.' },
@@ -196,8 +201,9 @@
   COLUMNS.forEach(function (c) { COL[c.key] = c; });
   var DEFAULT_COLS = ['high', 'low', 'rain', 'pop', 'rainOdds', 'wind', 'sky'];
   var DAILY_VARS = uniq(COLUMNS.map(function (c) { return c.daily; }));
-  // what the daily request asks for: the fromHours and ensemble names are this page's own, not Open-Meteo's
-  var API_DAILY_VARS = uniq(COLUMNS.filter(function (c) { return !c.fromHours && !c.ens; }).map(function (c) { return c.daily; }));
+  // what the daily request asks for: the fromHours, now and ensemble names are this page's own, not Open-Meteo's
+  function apiDaily(c) { return c.fromHours || c.now || c.ens ? null : c.daily; }
+  var API_DAILY_VARS = uniq(COLUMNS.map(apiDaily));
   var HOURLY_VARS = uniq(COLUMNS.map(function (c) { return c.hourly; }));
   var HKIND = {};   // hourly variable -> kind name (for 3-hour aggregation)
   COLUMNS.forEach(function (c) { if (c.hourly && !HKIND[c.hourly]) HKIND[c.hourly] = c.hkind || c.kind; });
@@ -414,9 +420,9 @@
     });
     COLUMNS.forEach(function (c) {
       if (seen[c.key]) return;
-      // a saved view that predates a column with `after` gets it beside that column, shown if that one is
+      // a saved view that predates a column with `after` gets it beside that column, shown if that one is and new visitors see it
       var next = saved.cols && c.after ? own.cols.findIndex(function (x) { return x.key === c.after; }) : -1;
-      if (next >= 0) own.cols.splice(next + 1, 0, { key: c.key, on: own.cols[next].on });
+      if (next >= 0) own.cols.splice(next + 1, 0, { key: c.key, on: own.cols[next].on && DEFAULT_COLS.indexOf(c.key) >= 0 });
       else own.cols.push({ key: c.key, on: !saved.cols && DEFAULT_COLS.indexOf(c.key) >= 0 });
     });
     return own;
@@ -659,7 +665,7 @@
   function needVars() {
     var cols = visibleCols();
     return {
-      daily: uniq(['temperature_2m_max', 'weather_code'].concat(cols.map(function (c) { return c.fromHours || c.ens ? null : c.daily; }))),
+      daily: uniq(['temperature_2m_max', 'weather_code'].concat(cols.map(apiDaily))),
       hourly: uniq(['weather_code'].concat(cols.map(function (c) { return c.hourly; }),
         cols.map(function (c) { return FROM_HOURS[c.daily] && FROM_HOURS[c.daily].from; })))
     };
@@ -910,6 +916,26 @@
           if (f.mean) total /= day.hours.length;
           day.vals[v][m.id] = Math.round(total * 1e6) / 1e6;   // drop float noise from the additions
         });
+      });
+    });
+  }
+
+  // The Now column: each model's temperature at this moment, in proportion between the hours either side of it, on
+  // the day it falls in at the place (data.offset is the clock its hours are on). Worked out again whenever the table
+  // is drawn and every minute (moveNow). Open-Meteo's own `current` answers for one model only, not for each.
+  function placeClock(data) { return new Date(Date.now() + (data.offset || 0) * 1000).toISOString(); }
+  function setNow(data) {
+    var t = placeClock(data), hours = [];
+    data.days.forEach(function (day) { hours = hours.concat(day.hours); });
+    var i = hours.findIndex(function (h) { return h.time.slice(0, 13) === t.slice(0, 13); });
+    var part = (+t.slice(14, 16) + t.slice(17, 19) / 60) / 60;
+    COLUMNS.forEach(function (c) {
+      if (!c.now) return;
+      data.days.forEach(function (day) {
+        var vals = day.vals[c.daily] = {};
+        if (i < 0 || day.date !== t.slice(0, 10)) return;
+        var from = hours[i].vals[c.hourly], to = hours[i + 1] ? hours[i + 1].vals[c.hourly] : {};
+        Object.keys(from).forEach(function (m) { vals[m] = m in to ? from[m] + (to[m] - from[m]) * part : from[m]; });
       });
     });
   }
@@ -1396,7 +1422,7 @@
     var kind = d.kind;
     var attrs = (span > 1 ? ' colspan="' + span + '"' : '') + ref;
     if (!d.n) {
-      var waiting = !hourly && !arrived(day.of) && FROM_HOURS[col.daily];   // a day total still to be added up
+      var waiting = !hourly && !arrived(day.of) && (col.now || FROM_HOURS[col.daily]);   // a value still to be worked out from the hours
       var why = kind.odds ? oddsWhy(d, day.of.ens) : waiting ? 'Waiting for the hourly data' : '';
       return '<td class="stat none ' + kind.cls + '"' + attrs + (why ? ' title="' + esc(why) + '"' : '') + '>—</td>';
     }
@@ -1498,6 +1524,7 @@
       renderFurther();
       return;
     }
+    dataList().forEach(setNow);
     // places on different dates just now: phones, which leave the date out, then show it
     table.classList.toggle('mixed', all && cur.data.days.some(function (day) { return day.date !== cur.data.days[0].date; }));
 
@@ -1531,6 +1558,7 @@
         (rel ? '<span class="rel">' + rel + '</span> ' : '<span class="dow">' + lbl.dow + '</span> ') +
         '<span class="dt">' + lbl.dt + '</span></button></td>');
       cols.forEach(function (c) {
+        if (c.now && day.date !== now.slice(0, 10)) { html += '<td class="stat none ' + KINDS[c.kind].cls + '" title="Only today has a temperature now">—</td>'; return; }
         html += cell(c, day.vals[c.daily], false, 1, ' data-d="' + di + '" data-c="' + c.key + '"', day);
       });
       html += '</tr>';
@@ -1568,6 +1596,19 @@
     fitTable();
     furtherDay = all ? null : last;
     renderFurther();
+  }
+
+  // the Now cells a minute later, in place: the table is not drawn again, so an open popover and the focus stay
+  function moveNow() {
+    dataList().forEach(setNow);
+    document.querySelectorAll('#fcTable tr.d td[data-c]').forEach(function (td) {
+      var c = COL[td.dataset.c], day = cur.data.days[+td.dataset.d], row = document.createElement('tr');
+      if (!c.now || td === popAnchor) return;   // an open popover's cell keeps the figures it lists
+      row.innerHTML = cell(c, day.vals[c.daily], false, 1, '', day);
+      td.className = row.firstChild.className;
+      td.title = row.firstChild.title;
+      td.innerHTML = row.firstChild.innerHTML;
+    });
   }
 
   // Past the table's last day: a line under the table to the 30-day forecast, and the same link on the
@@ -1667,7 +1708,7 @@
       when = b.label + (state.step === 3 ? ' (3-hour block)' : '');
     } else {
       values = day.vals[col.daily];
-      when = dayLabel(day.date).dow + ' ' + dayLabel(day.date).dt;
+      when = dayLabel(day.date).dow + ' ' + dayLabel(day.date).dt + (col.now ? ', ' + placeClock(day.of).slice(11, 16) : '');
     }
     if (allView()) when = placeLabel(day.of.place) + ', ' + when;
     var d = describe(col, values, hourly, day);
@@ -1701,6 +1742,7 @@
           (d.n > 1 ? d.wetLo + '% to ' + d.wetHi + '% across the models' + (d.wide ? ', so they disagree.' : '.') : d.wetHi + '%.') +
           ' ARPEGE, JMA and CMA have no ensemble, so they are not counted here.'));
       }
+      if (col.now && !hourly) box.appendChild(el('p', 'trend', 'What the models forecast for this moment, not a thermometer reading.'));
       if (d.drift !== undefined) {
         var t = driftText(col, d.drift, d.trend);
         if (t) box.appendChild(el('p', 'trend', t));
@@ -2689,27 +2731,29 @@
       if (el.tagName === 'TD') popForCell(el); else popForHead(el);
     });
 
-    // keep an open tab honest: re-fetch stale runs, and move the 'now' highlight + sky theme each hour
+    // keep an open tab honest: re-fetch stale runs, and move the Now column each minute, the 'now' highlight + sky theme each hour
     var STALE_MS = 60 * 60 * 1000, RETURN_MS = 30 * 60 * 1000;
     function maybeRefresh(limit) {
       if (document.hidden || !state.place || !cur.data) return;
       if (Date.now() - shownSince() > limit) refresh();
     }
+    function moveOn() {
+      if (!cur.data || document.hidden) return;
+      var k = nowStamp();
+      if (k === cur.nowShown) { moveNow(); return; }
+      cur.nowShown = k;
+      if (allView()) { cur.data = allData(cur.data.list); renderPlace(); }   // past midnight somewhere: that row moves on a day
+      closePop(); renderTable(); applyTheme();
+    }
     setInterval(function () {
       maybeRefresh(STALE_MS);
-      if (cur.data && !document.hidden) {
-        var k = nowStamp();
-        if (k !== cur.nowShown) {
-          cur.nowShown = k;
-          if (allView()) { cur.data = allData(cur.data.list); renderPlace(); }   // past midnight somewhere: that row moves on a day
-          closePop(); renderTable(); applyTheme();
-        }
-      }
+      moveOn();
     }, 60 * 1000);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       if (state.againDue) { state.again++; openView(true); }   // a re-try that came due while the tab was hidden
       else maybeRefresh(RETURN_MS);
+      moveOn();
       if (cur.prevDue && cur.data) { cur.prevDue = false; cur.prevAgain++; loadPrev(true); }   // a new view starts with prevDue off
     });
     // back online after a load that failed for want of a connection
