@@ -246,6 +246,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .place { min-width: 0; max-width: 20rem; }
 .place h2 { margin: 0; color: var(--text-bg); font-size: 1.05rem; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.place-head { display: flex; align-items: center; gap: 4px 10px; min-width: 0; }
+.place-head .seg { flex: none; }   /* Today | Tomorrow, in the "All" view */
+.place-head .seg button { padding: 4px 10px; }
 .place .meta { margin: 0; color: var(--dim-bg); font-size: .8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .place .meta:empty::after { content: '\00a0'; }   /* one line kept while it waits for the place, so the page does not move (CLS) */
 
@@ -393,6 +396,7 @@ main:focus { outline: none; }
   border-radius: 8px;
   overflow: hidden;
 }
+.seg[hidden] { display: none; }
 .seg button {
   background: none;
   border: 0;
@@ -570,7 +574,7 @@ main:focus { outline: none; }
 .tog .dt { color: var(--dim); }
 .tog .rel { color: var(--accent); font-weight: 600; }
 
-/* "All places today": a row per place, its name where the day was */
+/* the "All" view: a row per place, its name where the day was */
 .fc.places th.when, .fc.places td.when { width: 15rem; }
 .fc.places .tog { max-width: 100%; text-align: left; }
 .fc.places .pl { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -771,6 +775,7 @@ main:focus { outline: none; }
   .loc { flex: 1 1 100%; }
   .place { max-width: none; }
   .place h2, .place .meta { white-space: normal; }
+  .place-head .seg button { padding: 7px 14px; }   /* easier to tap */
   .bar #mode { margin-left: 0; }
   .fc th.when, .fc td.when { width: 5.5rem; min-width: 5.5rem; }
   .fc th, .fc td { padding: 0 6px; }
@@ -806,7 +811,7 @@ main:focus { outline: none; }
     color-scheme: light;
   }
   body { background: #fff; font-size: 12px; }
-  .skip, .tabs, .loc, .bar, .bar-toggle, .panel, #pop, .about, .footer, .status, .chev, .further, .onward, .link-note { display: none !important; }
+  .skip, .tabs, .place-head .seg, .loc, .bar, .bar-toggle, .panel, #pop, .about, .footer, .status, .chev, .further, .onward, .link-note { display: none !important; }
   .top { padding: 0 0 6px; }
   .fc-wrap, .fc-wrap.scroll { box-shadow: none; border-color: #999; margin: 0; overflow: visible; }
   .fc thead th { position: static; }

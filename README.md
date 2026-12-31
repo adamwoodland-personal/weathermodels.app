@@ -11,9 +11,9 @@ agree and where they don't. Free, no account, no adverts, nothing tracked.
 - **One row per day**, expandable into hourly rows (or 3-hour blocks) with the same
   `min mean max` format. Purple outer numbers mean the models disagree by more than a threshold
   that depends on the column (4 °C for temperature, 5 mm for rain, 40 % for cloud, and so on).
-- **All places today:** with two or more recent places, the first tab ("All") swaps the ten days for one
-  row per place, each on its own local day, in the order of the tabs, which can be dragged. It asks Open-Meteo for all of them in one request (two days,
-  only the columns on show), except the earlier runs behind the trend arrows, which are asked for one
+- **All places, today or tomorrow:** with two or more recent places, the first tab ("All") swaps the ten days for one
+  row per place, each on its own local day, in the order of the tabs, which can be dragged. A switch moves every row
+  between today and tomorrow. It asks Open-Meteo for all of them in one request (three days, only the columns on show), except the earlier runs behind the trend arrows, which are asked for one
   place at a time, three at once, because that server is slow for a list and limits open requests.
 - **Quick to flick between places:** a place opened again within five minutes is drawn from memory, and one
   left half-loaded is only asked for what it still lacks. "All" is built from whatever the places have already

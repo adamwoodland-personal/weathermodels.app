@@ -8,8 +8,8 @@
  *                                           column is switched on)
  *   4. ensemble API                      -> every run of six models' ensembles, for the Rain odds column
  *                                           (only while that column is on show)
- * "All places today" (state.view 'all', the first tab once there are two places) is the same table with one row
- * per recent place, today only. There 1, 2 and 4 are one request for the whole list, asking only for the
+ * The "All" view (state.view 'all', the first tab once there are two places) is the same table with one row
+ * per recent place, for today or tomorrow (state.allDay). There 1, 2 and 4 are one request for the whole list, asking only for the
  * columns on show, and 3 is one request per place, a few at a time (see loadPrev).
  * Each cell shows min / mean / max across whichever models are switched on (circular mean for wind
  * direction, most-common answer for the weather code). Hover a cell for a tooltip, or tap/click it
@@ -29,7 +29,7 @@
   var LS_KEY = 'cw-v3';
   var SETTINGS = ['units', 'step', 'avg', 'enabled', 'cols'];   // state's names for the settings a link can carry
   var DAYS = 10;
-  var ALL_DAYS = 2;              // what "All places today" asks for: today, and tomorrow for when midnight passes with the page open
+  var ALL_DAYS = 3;              // what the "All" view asks for: today, tomorrow, and the day after for when midnight passes with the page open
   var API = 'https://api.open-meteo.com/v1/forecast';
   var PREV_API = 'https://previous-runs-api.open-meteo.com/v1/forecast';
   var LAGS = [1, 2, 3];          // days ahead (Open-Meteo's previous_dayN leads), for the drift comparison
@@ -265,7 +265,8 @@
     savedPlace: null,     // the last remembered place, kept when a temporary one is showing
     places: [],           // [{name, where, lat, lon, used}] in the order added
     units: 'metric',      // 'metric' | 'imperial'
-    view: 'days',         // 'days': one place, a row per day | 'all': a row per recent place, today only (saved + in the URL)
+    view: 'days',         // 'days': one place, a row per day | 'all': a row per recent place (saved + in the URL)
+    allDay: 'today',      // the day those rows show: 'today' | 'tomorrow' (in the URL, not saved: a new visit starts on today)
     step: 3,              // hours per row when a day is expanded: 3 (default) or 1
     avg: 'mean',          // the middle number: 'mean' | 'median' (saved + in the URL)
     mode: 'colour',       // 'colour' (theme follows the current sky) | 'dark' (saved, not in the URL)
@@ -278,7 +279,7 @@
   };
 
   /* Forecasts belong to places, not to views: `pool` holds every place's data that came lately (see normaliseDaily),
-   * and both a place's ten days and its row in "All places today" are drawn from it, so neither asks Open-Meteo for
+   * and both a place's ten days and its row in the "All" view are drawn from it, so neither asks Open-Meteo for
    * what the other has (see openView). An answer is written into its place's data, on show or not.
    * `cur` is the view on show. */
   var pool = [];
@@ -475,7 +476,8 @@
     var link = stored && history.state && history.state.own ? {} : linkSettings(q, own);
     Object.keys(link).forEach(function (k) { state[k] = link[k]; if (stored) state.link[k] = true; });
     var at = (param(q, 'at') || '').split(',');
-    if (q.get('view') === 'today') state.view = 'all';   // this browser's own places: the link carries none
+    var view = q.get('view');
+    if (view === 'today' || view === 'tomorrow') { state.view = 'all'; state.allDay = view; }   // this browser's own places: the link carries none
     if (at.length === 2 && isFinite(+at[0]) && isFinite(+at[1])) {
       state.view = 'days';
       var linked = { name: param(q, 'n') || (+at[0]).toFixed(2) + ', ' + (+at[1]).toFixed(2), where: param(q, 'w') || '', lat: +at[0], lon: +at[1] };
@@ -540,7 +542,7 @@
   function syncUrl() {
     if (!state.place) return;
     var q = new URLSearchParams();
-    if (allView()) q.set('view', 'today');   // the places themselves stay in this browser
+    if (allView()) q.set('view', state.allDay);   // the places themselves stay in this browser
     else if (!state.place.gone) {   // a removed place still on show stays out of the address
       q.set('at', state.place.lat.toFixed(4) + ',' + state.place.lon.toFixed(4));
       if (state.place.name) q.set('n', state.place.name);
@@ -659,7 +661,7 @@
     });
   }
 
-  // What "All places today" asks the forecast API for: only the columns on show, plus the sky for the page
+  // What the "All" view asks the forecast API for: only the columns on show, plus the sky for the page
   // background. Open-Meteo counts variables x models x places, about 600 a minute free for one address: every
   // column for ten places would come close to that in one go, the usual seven take about half with the trend.
   function needVars() {
@@ -842,18 +844,18 @@
     return data;
   }
 
-  // "All places today": `list` holds each place's own data, `days` its today, so the table's rows are places
+  // The "All" view: `list` holds each place's own data, `days` its today or tomorrow, so the table's rows are places
   function allData(list) {
     list = list.slice().sort(function (a, b) { return state.places.indexOf(a.place) - state.places.indexOf(b.place); });   // the tabs' order
     var horizon = {};
     MODELS.forEach(function (m) { horizon[m.id] = list.filter(function (d) { return d.horizon[m.id]; }).length; });
-    return { list: list, days: todays(list), horizon: horizon };
+    return { list: list, days: list.map(allDayOf), horizon: horizon };
   }
-  function todays(list) {
-    return list.map(function (d) {
-      var today = nowKey(d.tz).slice(0, 10);
-      return d.days.filter(function (day) { return day.date === today; })[0] || d.days[0];
-    });
+  // the day of a place that its row shows, by the place's own clock
+  function allDayOf(d) {
+    var today = nowKey(d.tz).slice(0, 10);
+    var i = Math.max(0, d.days.findIndex(function (day) { return day.date === today; }));
+    return d.days[Math.min(state.allDay === 'tomorrow' ? i + 1 : i, d.days.length - 1)];
   }
   function dataList() { return !cur.data ? [] : cur.data.list || [cur.data]; }   // the place data behind the view on show
   function onShow(d) { return dataList().indexOf(d) >= 0; }
@@ -1496,7 +1498,7 @@
     });
   }
 
-  // what remembers a row as open: its date, or its place in "All places today"
+  // what remembers a row as open: its date, or its place in the "All" view
   function rowKey(day) { return allView() ? day.of.place.lat + ',' + day.of.place.lon : day.date; }
 
   function placeRowHead(p, open, date, note) {
@@ -1505,7 +1507,7 @@
       (date ? '<span class="dt">' + date + '</span>' : '') + '</span></button></td>';
   }
 
-  // "All places today", places whose forecast is still to come: the rows are known already, so the table keeps its height
+  // The "All" view, places whose forecast is still to come: the rows are known already, so the table keeps its height
   function waitingRows(places) {
     var blanks = visibleCols().map(function () { return '<td class="stat blank"></td>'; }).join('');
     return places.map(function (p) {
@@ -1552,7 +1554,7 @@
       html += '<tbody class="day' + (open ? ' open' : '') + (wknd ? ' wknd' : '') + '" data-date="' + day.date + '" data-k="' + key + '">';
       html += '<tr class="d">' + (all
         ? placeRowHead(day.of.place, open, lbl.dow + ' ' + lbl.dt, ' · every time ' + day.of.tzAbbr +
-          (cc && cc.date === day.date ? ', the offset before the clocks change today' : ''))
+          (cc && cc.date <= day.date ? ', the offset before the clocks change ' + (cc.date === now.slice(0, 10) ? 'today' : 'tomorrow') : ''))
         : '<td class="when"><button class="tog" type="button" aria-expanded="' + open + '">' +
         '<span class="chev" aria-hidden="true"></span>' +
         (rel ? '<span class="rel">' + rel + '</span> ' : '<span class="dow">' + lbl.dow + '</span> ') +
@@ -1903,7 +1905,7 @@
     return '';
   }
 
-  // in "All places today", the sky at the last place that was open on its own
+  // in the "All" view, the sky at the last place that was open on its own
   function skyData() { return dataList().filter(function (d) { return !cur.all || d.place === state.place; })[0]; }
 
   function currentSky() {
@@ -1976,13 +1978,13 @@
     // first visit it appeared a second after load and pushed the page down 38 px (layout shift 0.59 of 0.73).
     nav.hidden = state.places.length < 2;
     var every = el('div', 'tab all' + (allView() ? ' on' : ''));
-    var today = el('button', 'go', 'All');
-    today.type = 'button';
-    today.dataset.all = '1';
-    today.title = 'All your places: today’s forecast for each, one row per place';
-    today.setAttribute('aria-label', 'All places today');
-    if (allView()) today.setAttribute('aria-current', 'true');
-    every.appendChild(today);
+    var list = el('button', 'go', 'All');
+    list.type = 'button';
+    list.dataset.all = '1';
+    list.title = 'All your places, today or tomorrow: one row per place';
+    list.setAttribute('aria-label', 'All places');
+    if (allView()) list.setAttribute('aria-current', 'true');
+    every.appendChild(list);
     nav.appendChild(every);
     state.places.forEach(function (p, i) {
       var on = !allView() && p === state.place;
@@ -2007,7 +2009,9 @@
     renderTabs();
     var all = allView(), bits = [], full = [];
     document.querySelectorAll('.sub .per').forEach(function (e) { e.textContent = all ? 'place' : 'day'; });
-    $('#placeName').textContent = all ? 'Your places today' : state.place.name;
+    $('#placeName').textContent = all ? 'Your places' : state.place.name;
+    $('#allDay').hidden = !all;
+    renderSeg('#allDay', 'day', state.allDay);
     if (all) {
       bits.push(state.places.length + ' places');
       if (cur.data) bits.push(uniq(cur.data.days.map(function (day) { var l = dayLabel(day.date); return l.dow + ' ' + l.dt; })).join(' / '));
@@ -2088,7 +2092,7 @@
   // and only a reload asked again), the page asks again by itself (prevAgainLater), and switching a
   // column on asks again at once.
   //
-  // "All places today" asks place by place, PREV_AT_ONCE at a time and each only once at a time (no second copy
+  // The "All" view asks place by place, PREV_AT_ONCE at a time and each only once at a time (no second copy
   // after HEDGE_MS): on 2026-12-24 one request for ten places took 19-63 s where a single place took 3-4 s, and
   // the server refuses more than five open at once from one address (HTTP 429). Each place's arrows show as they come.
   var PREV_AT_ONCE = 3;
@@ -2354,7 +2358,7 @@
     return state.place;
   }
 
-  // the "All places today" tab
+  // the "All" tab
   function showAll() {
     if (allView() || state.places.length < 2) return;
     state.view = 'all';
@@ -2363,6 +2367,17 @@
     state.savedPlace = state.place;
     save('places');
     openView();
+  }
+
+  // Today or tomorrow in every row of the "All" view. Both are here already, so nothing is asked for; the open rows stay open
+  function setAllDay(day) {
+    if (day === state.allDay) return;
+    state.allDay = day;
+    syncUrl();
+    closePop();
+    if (cur.data) cur.data = allData(cur.data.list);
+    renderPlace();
+    renderTable();
   }
 
   var colTimer = null;
@@ -2459,7 +2474,7 @@
   }
 
   /* ---------------- drag-to-reorder (places) ----------------
-   * The tabs' order is the order of the rows in "All places today" and of the places on the other pages. Pointer
+   * The tabs' order is the order of the rows in the "All" view and of the places on the other pages. Pointer
    * events, not HTML drag and drop, which touch screens do not have: a mouse drags once it has moved DRAG_PX, a
    * finger after holding still for HOLD_MS (moving sooner scrolls the page as usual). "All" stays first. */
   var DRAG_PX = 5, HOLD_MS = 350;
@@ -2624,6 +2639,10 @@
     });
     window.addEventListener('resize', function () { closePop(); fitTable(); });
 
+    $('#allDay').addEventListener('click', function (ev) {
+      var b = ev.target.closest('button[data-day]');
+      if (b) setAllDay(b.dataset.day);
+    });
     $('#units').addEventListener('click', function (ev) {
       var b = ev.target.closest('button[data-units]');
       if (!b || b.dataset.units === state.units) return;
